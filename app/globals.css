@@ -1,0 +1,234 @@
+@import "tailwindcss";
+
+/**
+ * SUGU EXPRESS — Design system (plat, chaud, éditorial).
+ * Identité visuelle : vert forêt profond (marque / navigation active),
+ * corail (accent secondaire / actions), ambre (alertes), ivoire chaud
+ * (fond de page), encre noire (titres), sable (filets et remplis discrets).
+ * Aucun dégradé décoratif — surfaces blanches, ombres douces, coins arrondis.
+ *
+ * Langage de mouvement (principes d'interface fluide, traduits en CSS) :
+ * - Un seul easing « ressort » (`ease-spring`) partout ; `ease-bounce`
+ *   réservé aux moments porteurs d'élan (succès).
+ * - Le retour visuel démarre au pointer-down (active: scale), jamais au relâchement.
+ * - Chorégraphie d'entrée par paliers de 60 ms ; tout s'effondre en instantané
+ *   sous prefers-reduced-motion.
+ */
+@theme {
+  /* ── Marque — vert premium (bannières / surfaces sombres) + vert clair
+     (boutons, icônes, accents). Aucun orange / corail. ── */
+  --color-forest: #064e3b;
+  --color-forest-deep: #04362a;
+  --color-forest-muted: #e6f0ec;
+  --color-leaf: #16a34a;
+  --color-leaf-deep: #15803d;
+  --color-leaf-bright: #22c55e;
+  --color-leaf-soft: #dcfce7;
+  --color-leaf-tint: #f0fdf4;
+  /* ── Neutres — gris-vert propres (fond clair, cartes blanches) ── */
+  --color-ivory: #f7f9f8;
+  --color-surface: #ffffff;
+  --color-ink: #16211c;
+  --color-ink-soft: #5f6d66;
+  --color-success: #16a34a;
+  --color-canvas: #f7f9f8;
+  --color-mist: #f1f5f3;
+  --color-sand: #e9efec;
+  --color-sand-strong: #dbe4e0;
+
+  /* ── Mapping sémantique — hérité par toutes les primitives ui/* ── */
+  --color-background: var(--color-ivory);
+  --color-foreground: var(--color-ink);
+  --color-card: var(--color-surface);
+  --color-card-foreground: var(--color-ink);
+  --color-popover: var(--color-surface);
+  --color-popover-foreground: var(--color-ink);
+  --color-primary: var(--color-leaf);
+  --color-primary-foreground: #ffffff;
+  --color-secondary: var(--color-sand);
+  --color-secondary-foreground: var(--color-ink);
+  --color-muted: var(--color-sand);
+  --color-muted-foreground: var(--color-ink-soft);
+  --color-accent: var(--color-leaf-bright);
+  --color-accent-foreground: #ffffff;
+  --color-destructive: #dc2626;
+  --color-destructive-foreground: #ffffff;
+  --color-border: var(--color-sand-strong);
+  --color-input: var(--color-sand-strong);
+  --color-ring: var(--color-leaf-bright);
+
+  /* ── Échelle typographique — Plus Jakarta Sans ; titres resserrés ── */
+  --font-sans: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
+  --text-h1: 2rem;
+  --text-h1--line-height: 2.5rem;
+  --text-h1--font-weight: 600;
+  --text-h1--letter-spacing: -0.02em;
+  --text-h2: 1.5rem;
+  --text-h2--line-height: 2rem;
+  --text-h2--font-weight: 600;
+  --text-h2--letter-spacing: -0.015em;
+  --text-h3: 1.25rem;
+  --text-h3--line-height: 1.75rem;
+  --text-h3--font-weight: 600;
+  --text-h3--letter-spacing: -0.01em;
+  --text-body: 1rem;
+  --text-body--line-height: 1.5rem;
+  --text-caption: 0.75rem;
+  --text-caption--line-height: 1rem;
+  --text-caption--letter-spacing: 0.01em;
+
+  /* ── Rayons ── */
+  --radius-sm: 0.5rem;
+  --radius-md: 0.75rem;
+  --radius-lg: 1rem;
+  --radius-xl: 1.25rem;
+  --radius-2xl: 1.5rem;
+  --radius-3xl: 1.75rem;
+
+  /* ── Élévation plate, chaude, à peine présente ── */
+  --shadow-card: 0 1px 2px rgb(36 18 31 / 0.05), 0 4px 16px rgb(36 18 31 / 0.06);
+  --shadow-lift: 0 2px 4px rgb(36 18 31 / 0.06), 0 12px 32px rgb(36 18 31 / 0.1);
+
+  /* ── Mouvement — vocabulaire à ressort ── */
+  --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-bounce: cubic-bezier(0.34, 1.4, 0.64, 1);
+  --default-transition-duration: 200ms;
+  --default-transition-timing-function: var(--ease-spring);
+
+  --animate-fade-up: fade-up 0.5s var(--ease-spring) both;
+  --animate-fade-in: fade-in 0.4s ease-out both;
+  --animate-scale-in: scale-in 0.35s var(--ease-spring) both;
+  --animate-pulse-soft: pulse-soft 2s ease-in-out infinite;
+  --animate-pop: pop 0.3s var(--ease-bounce);
+}
+
+/* Les keyframes vivent au niveau racine pour que les utilitaires CSS simples
+   (p. ex. .stagger) puissent s'y appuyer quelle que soit l'élagage Tailwind. */
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes scale-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes pulse-soft {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+@keyframes pop {
+  0% {
+    transform: scale(0.92);
+  }
+  60% {
+    transform: scale(1.04);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+  body {
+    background: var(--color-ivory);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  /* Supprime le délai de 300 ms et le flash gris au toucher — notre propre
+     scale au press est le retour visuel, et il se déclenche au pointer-down. */
+  a,
+  button,
+  [role="button"],
+  input,
+  select,
+  textarea,
+  label {
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+  ::selection {
+    background: var(--color-leaf-soft);
+    color: var(--color-forest);
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-forest);
+    outline-offset: 2px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+@layer utilities {
+  /* Chorégraphie d'entrée : les enfants directs montent par paliers de 60 ms. */
+  .stagger > * {
+    animation: fade-up 0.5s var(--ease-spring) both;
+  }
+  .stagger > *:nth-child(1) {
+    animation-delay: 0ms;
+  }
+  .stagger > *:nth-child(2) {
+    animation-delay: 60ms;
+  }
+  .stagger > *:nth-child(3) {
+    animation-delay: 120ms;
+  }
+  .stagger > *:nth-child(4) {
+    animation-delay: 180ms;
+  }
+  .stagger > *:nth-child(5) {
+    animation-delay: 240ms;
+  }
+  .stagger > *:nth-child(6) {
+    animation-delay: 300ms;
+  }
+  .stagger > *:nth-child(n + 7) {
+    animation-delay: 360ms;
+  }
+
+  /* Les rails horizontaux défilent sans barre visible. */
+  .no-scrollbar {
+    scrollbar-width: none;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+}

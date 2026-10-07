@@ -1,0 +1,32 @@
+# Dependencies
+/node_modules
+
+# Next.js
+/.next
+/out
+next-env.d.ts.bak
+
+# Misc
+*.tsbuildinfo
+eslint-debug.log
+
+# Env — never commit secrets (shared Supabase project with Biolink)
+.env
+.env*.local
+
+# Logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.idea
+.vscode/*
+!.vscode/extensions.json
+
+# Planning cache (local only)
+.planning/*.local.md

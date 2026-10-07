@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none">
+  <!-- Icône Sugu Express — tuile vert feuille, colis blanc, ruban vert forêt -->
+  <rect width="48" height="48" rx="14" fill="#16A34A"/>
+  <rect x="7" y="21.5" width="7" height="2.6" rx="1.3" fill="#FFFFFF" opacity="0.95"/>
+  <rect x="5" y="27.5" width="9" height="2.6" rx="1.3" fill="#FFFFFF" opacity="0.7"/>
+  <rect x="19" y="16" width="20" height="19" rx="3.2" fill="#FFFFFF"/>
+  <rect x="27.4" y="16" width="3.2" height="19" fill="#064E3B"/>
+  <path d="M19 19.2a3.2 3.2 0 0 1 3.2-3.2h13.6a3.2 3.2 0 0 1 3.2 3.2v1.3H19v-1.3Z" fill="#064E3B" opacity="0.5"/>
+</svg>
