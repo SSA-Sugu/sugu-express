@@ -336,7 +336,7 @@ try {
     `   Zone       : ${zoneId ? "Ouagadougou + Saaba (couverture active)" : "NON créée — voir avertissement ci-dessus"}`
   );
   console.log(`   Rôle       : company   (auth uid ${userId})\n`);
-  console.log("   → npm run dev  puis  http://localhost:3000/login\n");
+  console.log("   → npm run dev  puis  http://localhost:3001/login\n");
   console.log(
     "   Rappel : appliquez les migrations 003 → 005 dans l'éditeur SQL Supabase (flotte, jalons, règles PRD)."
   );

@@ -118,7 +118,7 @@ try {
   console.log(`   Email        : ${email}`);
   console.log(`   Mot de passe : ${password}`);
   console.log(`   Rôle         : support   (auth uid ${userId})\n`);
-  console.log("   → npm run dev  puis  http://localhost:3000/login  (renvoie vers /org)\n");
+  console.log("   → npm run dev  puis  http://localhost:3001/login  (renvoie vers /org)\n");
   console.log(
     "   Prérequis : migration 005 appliquée (rôle `support` autorisé + RLS incidents).\n"
   );

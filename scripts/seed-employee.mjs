@@ -229,7 +229,7 @@ try {
   console.log(`   Société      : ${company.name}`);
   console.log(`   employee_id  : ${employeeId}`);
   console.log(`   Rôle         : employee   (auth uid ${userId})\n`);
-  console.log("   → npm run dev  puis  http://localhost:3000/login  (renvoie vers /employee)\n");
+  console.log("   → npm run dev  puis  http://localhost:3001/login  (renvoie vers /employee)\n");
   console.log(
     "   Rappel : appliquez les migrations 003 → 005 (jalons de mission, incidents typés, règles PRD)."
   );

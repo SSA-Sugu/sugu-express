@@ -2,6 +2,11 @@
  * proxy.ts
  * Protects Sugu Express persona routes and refreshes the shared Supabase
  * auth session (same auth.users as Biolink → single linked account).
+ *
+ * Nouvelle logique d'entrée :
+ *   · `/` non connecté → `/login` (le login s'affiche d'abord)
+ *   · `/login` connecté → `/` (le hub / dash prend le relais)
+ *   · `/company`, `/employee`, `/org` non connecté → `/login`
  */
 import { createServerClient } from "@supabase/ssr";
 import { type NextRequest, NextResponse } from "next/server";
@@ -39,8 +44,16 @@ export async function proxy(request: NextRequest) {
   }
 
   const path = request.nextUrl.pathname;
+  const isRoot = path === "/";
   const isProtected = PROTECTED_PREFIXES.some((p) => path.startsWith(p));
   const isAuthRoute = path.startsWith("/login");
+
+  // Entrée app : `/` exige une session, sinon on affiche le login d'abord.
+  if (isRoot && !user) {
+    const url = request.nextUrl.clone();
+    url.pathname = "/login";
+    return NextResponse.redirect(url);
+  }
 
   if (isProtected && !user) {
     const url = request.nextUrl.clone();

@@ -1,15 +1,17 @@
 /**
  * components/auth/LoginForm.tsx
  * Formulaire de connexion Sugu Express — l'utilisateur choisit son espace
- * (Gestionnaire ou Coursier) puis saisit ses identifiants Biolink unifiés.
+ * (Gestionnaire, Coursier ou Support) puis saisit les identifiants de sa
+ * compagnie (compte unifié Biolink).
  * Le choix d'espace est vérifié côté serveur contre le rôle réel du compte
- * (`lib/auth/actions.ts`) ; l'autorisation finale reste appliquée par le garde
- * de chaque espace (/company, /employee).
+ * (`lib/auth/actions.ts`) avec déconnexion en cas de mismatch ; l'autorisation
+ * finale reste appliquée par le garde de chaque espace
+ * (/company, /employee, /org).
  */
 "use client";
 
 import { useState, useActionState } from "react";
-import { Building2, LogIn, Motorbike } from "lucide-react";
+import { Building2, Headset, LogIn, Motorbike } from "lucide-react";
 import { signIn } from "@/lib/auth/actions";
 import { Button, Field, Input } from "@/components/ui";
 import { cn } from "@/lib/utils";
@@ -21,13 +23,19 @@ const PERSONAS = [
     value: "company",
     label: "Gestionnaire",
     icon: Building2,
-    hint: "Tableau de bord de votre société de livraison.",
+    hint: "Hub de votre société de livraison : company, coursiers, support.",
   },
   {
     value: "employee",
     label: "Coursier",
     icon: Motorbike,
-    hint: "Espace livreur : missions, clients et messages.",
+    hint: "Dash employé uniquement : missions, clients et messages.",
+  },
+  {
+    value: "org",
+    label: "Support",
+    icon: Headset,
+    hint: "Console Support Sugu : sociétés, incidents et réconciliations.",
   },
 ] as const;
 
@@ -52,7 +60,7 @@ export default function LoginForm() {
         <legend className="mb-1 text-caption font-semibold uppercase tracking-wider text-ink-soft">
           Je me connecte comme
         </legend>
-        <div role="group" aria-label="Choix de l'espace" className="grid grid-cols-2 gap-2">
+        <div role="group" aria-label="Choix de l'espace" className="grid grid-cols-3 gap-2">
           {PERSONAS.map(({ value, label, icon: Icon }) => {
             const selected = persona === value;
             return (
@@ -62,7 +70,7 @@ export default function LoginForm() {
                 aria-pressed={selected}
                 onClick={() => setPersona(value)}
                 className={cn(
-                  "flex min-h-16 flex-col items-center justify-center gap-1.5 rounded-2xl border px-3 text-caption font-semibold transition-all active:scale-[0.98]",
+                  "flex min-h-16 flex-col items-center justify-center gap-1.5 rounded-2xl border px-2 text-caption font-semibold transition-all active:scale-[0.98]",
                   selected
                     ? "border-forest bg-forest text-white shadow-card"
                     : "border-border bg-surface text-ink-soft hover:bg-sand"
@@ -86,7 +94,13 @@ export default function LoginForm() {
           name="email"
           required
           autoComplete="email"
-          placeholder={persona === "employee" ? "vous@coursier.com" : "vous@societe.com"}
+          placeholder={
+            persona === "employee"
+              ? "vous@coursier.com"
+              : persona === "org"
+                ? "vous@sugu-support.com"
+                : "vous@societe.com"
+          }
         />
       </Field>
       <Field label="Mot de passe" htmlFor="password">

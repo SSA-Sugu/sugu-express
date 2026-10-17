@@ -458,7 +458,7 @@ try {
   console.log(`   OTP de livraison   : ${otpCode}   ← à saisir par le coursier`);
   console.log("\n   Parcours de test :");
   console.log("     1. npm run dev");
-  console.log("     2. http://localhost:3000/login  → manager@sugu.test   (SuguExpress!2026)");
+  console.log("     2. http://localhost:3001/login  → manager@sugu.test   (SuguExpress!2026)");
   console.log("        /company : la demande apparaît « Accepter & attribuer » (fenêtre 2 min).");
   console.log("     3. Se déconnecter → coursier@sugu.test (SuguExpress!2026)");
   console.log("        /employee : checkpoints, puis « Saisir le code client » → l'OTP ci-dessus.");
