@@ -26,6 +26,7 @@ const STATUS_VARIANT: Record<
   no_capacity: "destructive",
   otp_pending_support: "destructive",
   returned: "destructive",
+  cancelled: "secondary",
   incident: "destructive",
 };
 

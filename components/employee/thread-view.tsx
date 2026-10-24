@@ -36,6 +36,7 @@ const STATUS_LABELS: Record<string, string> = {
   no_capacity: "Aucune capacité",
   otp_pending_support: "Assistance Sugu requise",
   returned: "Retournée au marchand",
+  cancelled: "Annulée (commande annulée)",
   incident: "Incident en cours",
 };
 

@@ -9,9 +9,10 @@
  *     Sugu (BR-10, FR-12).
  *   · LOCAL : sinon, un adaptateur déterministe permet à app_sugu de rester
  *     auto-cohérent et testable sans la couche Sugu :
- *       - OTP : valide si `SUGU_DEV_VALID_OTP` est défini et correspond ; à
- *         défaut, tout code numérique à 6 chiffres est accepté (UNIQUEMENT en
- *         développement — jamais la valeur OTP n'est persistée, BR-13).
+ *       - OTP : valide uniquement si `SUGU_DEV_VALID_OTP` est défini et
+ *         correspond. Sans cette variable, le code est refusé (fail-closed).
+ *         En production sans `SUGU_COMMERCE_URL`, l'adaptateur local est
+ *         interdit. La valeur OTP n'est jamais persistée (BR-13).
  *       - Coordonnées marchand : lues dans `app_sugu.merchants`.
  *
  * Cette couture est le point d'entrée où Sugu se branche ; aucune écriture dans
@@ -46,9 +47,28 @@ async function callSugu<T>(path: string, body: unknown): Promise<T> {
   return (await res.json()) as T;
 }
 
+/** Mode d'exécution de l'application (Next.js NODE_ENV). */
+const NODE_ENV = process.env.NODE_ENV ?? "development";
+const IS_PRODUCTION = NODE_ENV === "production";
+
+/**
+ * Garde de production : refuse l'adaptateur local quand SUGU_COMMERCE_URL
+ * n'est pas configuré en production. Une mise en production où cette variable
+ * manque ou est mal orthographiée doit échouer fermé (fail-closed), jamais
+ * accepter un code deviné.
+ */
+function assertProductionGuard(): void {
+  if (IS_PRODUCTION && !IS_REMOTE) {
+    throw new Error(
+      "Sugu commerce adaptateur local interdit en production : définissez SUGU_COMMERCE_URL (+ SUGU_COMMERCE_KEY) pour déléguer à l'API commerce Sugu."
+    );
+  }
+}
+
 /** Adaptateur local déterministe (développement / tests, couche Sugu absente). */
 const localAdapter: SuguCommerce = {
   async verifyDeliveryOtp(_orderRef, code): Promise<OtpVerificationResult> {
+    assertProductionGuard();
     const expected = process.env.SUGU_DEV_VALID_OTP;
     const trimmed = code.trim();
     if (expected) {
@@ -56,19 +76,21 @@ const localAdapter: SuguCommerce = {
         ? { valid: true, releaseToken: `local-release:${Date.now()}` }
         : { valid: false, reason: "invalid_code" };
     }
-    // Sans code de dev configuré : tout code numérique à 6 chiffres est accepté.
-    return /^\d{6}$/.test(trimmed)
-      ? { valid: true, releaseToken: `local-release:${Date.now()}` }
-      : { valid: false, reason: "invalid_code" };
+    // Aucun code de dev configuré : refus par défaut (fail-closed). Jamais
+    // d'acceptation inconditionnelle d'un code à 6 chiffres.
+    return { valid: false, reason: "invalid_code" };
   },
   async releaseProductPayment(): Promise<PaymentReleaseResult> {
-    return { released: true };
+    assertProductionGuard();
+    return { released: false, reason: "local_adapter_disabled" };
   },
   async confirmMerchantReturn(): Promise<{ confirmed: boolean }> {
-    return { confirmed: true };
+    assertProductionGuard();
+    return { confirmed: false };
   },
   async submitRating(): Promise<{ recorded: boolean }> {
-    return { recorded: true };
+    assertProductionGuard();
+    return { recorded: false };
   },
   async getMerchantStoreCoords(biolinkStoreId): Promise<MerchantStoreCoords | null> {
     const admin = createServiceClient();
@@ -121,8 +143,15 @@ const remoteAdapter: SuguCommerce = {
   },
 };
 
-/** Adaptateur actif selon l'environnement. */
-export const suguCommerce: SuguCommerce = IS_REMOTE ? remoteAdapter : localAdapter;
+/** Adaptateur actif selon l'environnement. En production, l'adaptateur local
+ * est interdit : sans SUGU_COMMERCE_URL, l'application échoue fermé plutôt
+ * que d'accepter un code OTP deviné. */
+export const suguCommerce: SuguCommerce = (() => {
+  if (!IS_REMOTE && IS_PRODUCTION) {
+    assertProductionGuard();
+  }
+  return IS_REMOTE ? remoteAdapter : localAdapter;
+})();
 
 /** `true` quand la couche commerce Sugu distante est configurée. */
 export const isSuguCommerceRemote = IS_REMOTE;

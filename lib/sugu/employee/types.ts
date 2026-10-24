@@ -37,7 +37,8 @@ export type MissionStep =
   | "to_client"
   | "blocked"
   | "delivered"
-  | "returned";
+  | "returned"
+  | "cancelled";
 
 /**
  * Point d'étape écrivable par `advanceMission` (l'action d'une étape à l'autre).
@@ -54,6 +55,7 @@ export const MISSION_STEP_LABELS: Record<MissionStep, string> = {
   blocked: "Mission bloquée — assistance Sugu requise",
   delivered: "Commande livrée",
   returned: "Commande retournée au marchand",
+  cancelled: "Mission annulée (commande annulée)",
 };
 
 /**
@@ -66,6 +68,7 @@ export const READ_ONLY_STATUSES: ReadonlySet<string> = new Set([
   "delivered",
   "closed",
   "returned",
+  "cancelled",
   "no_capacity",
   "otp_pending_support",
 ]);

@@ -18,6 +18,8 @@ export type DeliveryStatus =
   | "otp_pending_support"
   /** Commande retournée au marchand après incident (W-06, BR-12). */
   | "returned"
+  /** Commande Biolink annulée avant récupération (migration 010) : la mission meurt avec elle. */
+  | "cancelled"
   /** Incident ouvert bloquant le cours normal (W-06, FR-15). */
   | "incident";
 

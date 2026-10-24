@@ -63,6 +63,7 @@ export function missionStepOf(d: {
 }): MissionStep {
   // Issues non terminales exigeant le Support Sugu (W-06, BR-13).
   if (d.status === "returned") return "returned";
+  if (d.status === "cancelled") return "cancelled";
   if (d.status === "otp_pending_support" || d.status === "incident" || d.status === "no_capacity") {
     return "blocked";
   }
@@ -100,6 +101,8 @@ function stepRank(step: MissionStep): number {
     case "delivered":
       return 0;
     case "returned":
+      return -1;
+    case "cancelled":
       return -1;
   }
 }

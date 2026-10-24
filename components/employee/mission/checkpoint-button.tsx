@@ -40,7 +40,13 @@ export default function CheckpointButton({
 
   useEffect(() => {
     const refresh = () => {
-      if (step === "delivered" || step === "to_client" || step === "blocked" || step === "returned") {
+      if (
+        step === "delivered" ||
+        step === "to_client" ||
+        step === "blocked" ||
+        step === "returned" ||
+        step === "cancelled"
+      ) {
         setQueued(false);
         return;
       }
@@ -51,6 +57,8 @@ export default function CheckpointButton({
   }, [deliveryId, step]);
 
   if (step === "delivered") return null;
+  /* Mission annulée avec la commande Biolink : plus rien à faire. */
+  if (step === "cancelled") return null;
 
   /* Étape finale : la clôture passe par le code OTP du client (BR-09). */
   if (step === "to_client") {

@@ -235,5 +235,6 @@ export const DELIVERY_STATUS_LABELS: Record<DeliveryStatus, string> = {
   no_capacity: "Aucune capacité disponible",
   otp_pending_support: "OTP non confirmé — assistance requise",
   returned: "Retournée au marchand",
+  cancelled: "Annulée (commande annulée)",
   incident: "Incident en cours",
 };
