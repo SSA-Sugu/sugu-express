@@ -160,6 +160,9 @@ export type Database = {
           lng: number | null;
           fulfillment_type: "delivery" | "pickup";
           payment_status: string;
+          payment_method: string;
+          product_total: number;
+          delivery_cash: number;
           synced_at: string;
         };
         Insert: {
@@ -172,6 +175,9 @@ export type Database = {
           lng?: number | null;
           fulfillment_type?: "delivery" | "pickup";
           payment_status?: string;
+          payment_method?: string;
+          product_total?: number;
+          delivery_cash?: number;
           synced_at?: string;
         };
         Update: Partial<Database["app_sugu"]["Tables"]["orders"]["Insert"]>;
@@ -197,6 +203,10 @@ export type Database = {
           otp_locked_until: string | null;
           payment_release_state: PaymentReleaseState;
           cash_collected: boolean;
+          merchant_cash_amount: number;
+          merchant_cash_collected: boolean;
+          merchant_cash_remitted_at: string | null;
+          merchant_cash_remitted_by: string | null;
           returned_at: string | null;
         };
         Insert: {
@@ -219,6 +229,10 @@ export type Database = {
           otp_locked_until?: string | null;
           payment_release_state?: PaymentReleaseState;
           cash_collected?: boolean;
+          merchant_cash_amount?: number;
+          merchant_cash_collected?: boolean;
+          merchant_cash_remitted_at?: string | null;
+          merchant_cash_remitted_by?: string | null;
           returned_at?: string | null;
         };
         Update: Partial<Database["app_sugu"]["Tables"]["deliveries"]["Insert"]>;
@@ -402,6 +416,35 @@ export type Database = {
           created_at?: string;
         };
         Update: Partial<Database["app_sugu"]["Tables"]["cash_reconciliations"]["Insert"]>;
+      };
+      merchant_cash_settlements: {
+        Row: {
+          id: string;
+          delivery_id: string;
+          order_id: string;
+          merchant_id: string;
+          employee_id: string;
+          amount: number;
+          status: "pending_remittance" | "remitted" | "disputed";
+          collected_at: string;
+          remitted_at: string | null;
+          notes: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          delivery_id: string;
+          order_id: string;
+          merchant_id: string;
+          employee_id: string;
+          amount: number;
+          status?: "pending_remittance" | "remitted" | "disputed";
+          collected_at?: string;
+          remitted_at?: string | null;
+          notes?: string | null;
+          created_at?: string;
+        };
+        Update: Partial<Database["app_sugu"]["Tables"]["merchant_cash_settlements"]["Insert"]>;
       };
       delivery_ratings: {
         Row: {

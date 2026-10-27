@@ -113,6 +113,11 @@ export const DEMO_ACTIVE_MISSION: Mission = {
   pickedUpAt: null,
   routeToClientAt: null,
   deliveredAt: null,
+  isCod: false,
+  productTotal: 4500,
+  merchantCashAmount: 0,
+  merchantCashCollected: false,
+  merchantCashRemittedAt: null,
 };
 
 export const DEMO_UPCOMING: Mission[] = [

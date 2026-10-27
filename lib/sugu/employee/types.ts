@@ -163,6 +163,12 @@ export interface Mission {
   paymentReleaseState?: PaymentReleaseState;
   cashCollected?: boolean;
   returnedAt?: string | null;
+  /* Suivi spécifique paiement à la livraison (COD) vs en ligne */
+  isCod?: boolean;
+  productTotal?: number;
+  merchantCashAmount?: number;
+  merchantCashCollected?: boolean;
+  merchantCashRemittedAt?: string | null;
 }
 
 /** Ligne compacte d'historique / de file d'attente. */

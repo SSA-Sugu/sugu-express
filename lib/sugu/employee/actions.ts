@@ -211,7 +211,7 @@ export async function submitDeliveryOtp(deliveryId: string, code: string): Promi
     const { data: delivery, error } = await admin
       .from("deliveries")
       .select(
-        "id, status, computed_fee, delivery_company_id, otp_attempts, otp_locked_until, route_to_client_at, order:orders(biolink_order_id)"
+        "id, status, computed_fee, delivery_company_id, otp_attempts, otp_locked_until, route_to_client_at, order:orders(id, biolink_order_id, payment_method, payment_status, product_total, delivery_cash, merchant_id)"
       )
       .eq("id", deliveryId)
       .eq("delivery_employee_id", auth.employeeId)
@@ -240,37 +240,95 @@ export async function submitDeliveryOtp(deliveryId: string, code: string): Promi
     }
 
     const order = Array.isArray(delivery.order) ? delivery.order[0] : delivery.order;
-    const orderRef = (order as { biolink_order_id?: string } | null | undefined)?.biolink_order_id ?? delivery.id;
+    const orderRow = order as {
+      id?: string;
+      biolink_order_id?: string;
+      payment_method?: string;
+      payment_status?: string;
+      product_total?: number;
+      delivery_cash?: number;
+      merchant_id?: string;
+    } | null | undefined;
+    const orderRef = orderRow?.biolink_order_id ?? delivery.id;
+    const isCod = orderRow?.payment_method === "cash_on_delivery" || orderRow?.payment_status === "cash_on_delivery";
 
     const verification = await suguCommerce.verifyDeliveryOtp(orderRef, trimmedCode);
     const attempts = (delivery.otp_attempts ?? 0) + 1;
 
-    /* ── OTP VALIDE : livraison confirmée + paiement libéré ── */
+    /* ── OTP VALIDE : livraison confirmée ── */
     if (verification.valid) {
       const nowIso = new Date().toISOString();
-      const { error: updateError } = await admin
-        .from("deliveries")
-        .update({
-          otp_verified_at: nowIso,
-          otp_attempts: attempts,
-          otp_locked_until: null,
-          cash_collected: true,
-          payment_release_state: "released",
-          status: "delivered",
-        })
-        .eq("id", deliveryId)
-        .eq("delivery_employee_id", auth.employeeId);
-      if (updateError) return { ok: false, error: "Confirmation impossible." };
 
-      // Libération du paiement produit détenu par Sugu (BR-10) — non bloquant :
-      // l'échec amont ne doit pas annuler une livraison OTP-validée.
-      await suguCommerce.releaseProductPayment(orderRef, verification.releaseToken).catch(() => undefined);
+      if (isCod) {
+        /* CAS 1 : PAIEMENT À LA LIVRAISON (COD)
+         * Aucun fond en séquestre à débloquer via l'API Sugu : le client règle
+         * en espèces au coursier (frais de course + montant des produits pour le marchand).
+         * La libération des fonds produits dépend de la remise physique au marchand.
+         */
+        const productTotal = Number(orderRow?.product_total ?? 0);
+
+        const { error: updateError } = await admin
+          .from("deliveries")
+          .update({
+            otp_verified_at: nowIso,
+            otp_attempts: attempts,
+            otp_locked_until: null,
+            cash_collected: true,
+            merchant_cash_collected: true,
+            merchant_cash_amount: productTotal,
+            payment_release_state: "held",
+            status: "delivered",
+          })
+          .eq("id", deliveryId)
+          .eq("delivery_employee_id", auth.employeeId);
+        if (updateError) return { ok: false, error: "Confirmation impossible." };
+
+        // Traçabilité dédiée du règlement d'espèces pour le marchand
+        if (orderRow?.id && orderRow?.merchant_id) {
+          await admin.from("merchant_cash_settlements").insert({
+            delivery_id: deliveryId,
+            order_id: orderRow.id,
+            merchant_id: orderRow.merchant_id,
+            employee_id: auth.employeeId,
+            amount: productTotal,
+            status: "pending_remittance",
+            collected_at: nowIso,
+          });
+        }
+      } else {
+        /* CAS 2 : PAIEMENT EN LIGNE (Fonds en séquestre)
+         * Le déblocage du paiement produit détenu par Sugu (BR-10) DOIT être
+         * confirmé avant de marquer payment_release_state comme "released".
+         */
+        const releaseResult = await suguCommerce.releaseProductPayment(orderRef, verification.releaseToken);
+        if (!releaseResult.released) {
+          return {
+            ok: false,
+            error: releaseResult.reason
+              ? `Le déblocage du paiement n'a pas été confirmé par SUGU (${releaseResult.reason}). Réessayez.`
+              : "Le déblocage du paiement n'a pas pu être confirmé par SUGU. Réessayez.",
+          };
+        }
+
+        const { error: updateError } = await admin
+          .from("deliveries")
+          .update({
+            otp_verified_at: nowIso,
+            otp_attempts: attempts,
+            otp_locked_until: null,
+            cash_collected: true,
+            payment_release_state: "released",
+            status: "delivered",
+          })
+          .eq("id", deliveryId)
+          .eq("delivery_employee_id", auth.employeeId);
+        if (updateError) return { ok: false, error: "Confirmation impossible." };
+      }
 
       // Le coursier redevient disponible pour un nouvel envoi.
       await admin.from("delivery_employees").update({ available: true }).eq("id", auth.employeeId);
 
-      // Espèces à rapprocher par la société (FR-14, W-07). Best-effort : un
-      // échec d'insertion ne doit pas annuler une livraison OTP-validée.
+      // Espèces frais de livraison à rapprocher par la société (FR-14, W-07).
       if (delivery.delivery_company_id && delivery.computed_fee != null) {
         await admin.from("cash_reconciliations").insert({
           company_id: delivery.delivery_company_id,
@@ -503,3 +561,76 @@ export async function openMissionChat(deliveryId: string): Promise<void> {
 
   redirect(created?.id ? `/employee/messages/${created.id}` : "/employee/messages");
 }
+
+/* ─────────────────────────────────────────────────────────────
+   Paiement à la livraison (COD) : remise des espèces au marchand
+   ───────────────────────────────────────────────────────────── */
+
+/**
+ * Enregistre la remise physique des espèces produits au marchand par le coursier.
+ * Clôture le suivi de paiement de la commande COD.
+ */
+export async function remitMerchantCash(deliveryId: string): Promise<ActionResult> {
+  const auth = await requireEmployee();
+  if (!auth.ok) return { ok: false, error: "forbidden" };
+  if (!deliveryId) return { ok: false, error: "Mission introuvable." };
+
+  try {
+    const admin = createServiceClient();
+    const { data: delivery, error } = await admin
+      .from("deliveries")
+      .select(
+        "id, status, merchant_cash_collected, merchant_cash_remitted_at, merchant_cash_amount, order:orders(id, biolink_order_id, payment_method, payment_status, merchant_id)"
+      )
+      .eq("id", deliveryId)
+      .eq("delivery_employee_id", auth.employeeId)
+      .maybeSingle();
+
+    if (error || !delivery) {
+      if (EMPLOYEE_DEMO_FALLBACK) return { ok: true };
+      return { ok: false, error: "Mission introuvable." };
+    }
+
+    if (delivery.status !== "delivered") {
+      return { ok: false, error: "La commande doit être livrée avant d'enregistrer la remise." };
+    }
+    if (delivery.merchant_cash_remitted_at) {
+      return { ok: true }; // Idempotent
+    }
+    if (!delivery.merchant_cash_collected) {
+      return { ok: false, error: "Les espèces n'ont pas encore été encaissées auprès du client." };
+    }
+
+    const nowIso = new Date().toISOString();
+    const { error: updateError } = await admin
+      .from("deliveries")
+      .update({
+        merchant_cash_remitted_at: nowIso,
+        merchant_cash_remitted_by: auth.userId,
+        payment_release_state: "released",
+      })
+      .eq("id", deliveryId)
+      .eq("delivery_employee_id", auth.employeeId);
+
+    if (updateError) {
+      return { ok: false, error: "Impossible d'enregistrer la remise des espèces." };
+    }
+
+    // Mettre à jour la table d'audit merchant_cash_settlements
+    await admin
+      .from("merchant_cash_settlements")
+      .update({
+        status: "remitted",
+        remitted_at: nowIso,
+      })
+      .eq("delivery_id", deliveryId)
+      .eq("status", "pending_remittance");
+
+    revalidateEmployee();
+    return { ok: true };
+  } catch {
+    if (EMPLOYEE_DEMO_FALLBACK) return { ok: true };
+    return { ok: false, error: "Enregistrement de la remise impossible." };
+  }
+}
+

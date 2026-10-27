@@ -7,7 +7,7 @@
  * Composant serveur ; les interactions sont déléguées aux composants clients
  * importés.
  */
-import { Phone, ShieldAlert, Store, Undo2, User } from "lucide-react";
+import { Banknote, CheckCircle2, Phone, ShieldAlert, Store, Undo2, User } from "lucide-react";
 import type { Mission } from "@/lib/sugu/employee/types";
 import { INCIDENT_TYPE_LABELS } from "@/lib/sugu/employee/types";
 import { formatTime, formatXof } from "@/lib/sugu/format";
@@ -16,6 +16,7 @@ import CheckpointButton from "./checkpoint-button";
 import ChatShortcut from "./chat-shortcut";
 import ClientMessagePicker from "./client-message-picker";
 import IssueSheet from "./issue-sheet";
+import MerchantRemittanceButton from "./merchant-remittance-button";
 
 /** Ligne d'horodatage validé (audit des jalons, affichée sous la carte). */
 function AuditLine({ label, at }: { label: string; at: string | null }) {
@@ -30,20 +31,70 @@ function AuditLine({ label, at }: { label: string; at: string | null }) {
 
 export default function MissionCard({ mission }: { mission: Mission }) {
   const closed = mission.step === "blocked" || mission.step === "returned" || mission.step === "delivered";
+  const totalCodToCollect = (mission.fee ?? 0) + (mission.productTotal ?? 0);
 
   return (
     <Card className="grid w-full min-w-0 gap-4 overflow-hidden p-5">
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-        <Badge variant="secondary" className="max-w-full truncate font-bold">
-          {mission.orderRef}
-        </Badge>
-        {mission.fee != null ? (
+        <div className="flex items-center gap-1.5">
+          <Badge variant="secondary" className="max-w-full truncate font-bold">
+            {mission.orderRef}
+          </Badge>
+          {mission.isCod ? (
+            <Badge variant="outline" className="text-[10px] font-semibold text-amber-700 border-amber-300 bg-amber-50">
+              Paiement à la livraison
+            </Badge>
+          ) : (
+            <Badge variant="outline" className="text-[10px] font-semibold text-leaf-deep border-leaf-soft bg-leaf-soft/30">
+              Payée en ligne
+            </Badge>
+          )}
+        </div>
+        {mission.isCod ? (
+          <div className="text-right">
+            <p className="min-w-0 shrink-0 whitespace-nowrap text-body font-bold text-ink">
+              {formatXof(totalCodToCollect)}
+              <span className="ml-1 text-caption font-normal text-ink-soft">à encaisser</span>
+            </p>
+            <p className="text-[11px] text-ink-soft">
+              dont {formatXof(mission.productTotal ?? 0)} pour le marchand
+            </p>
+          </div>
+        ) : mission.fee != null ? (
           <p className="min-w-0 shrink-0 whitespace-nowrap text-right text-body font-bold text-ink">
             {formatXof(mission.fee)}
             <span className="ml-1 text-caption font-normal text-ink-soft">à encaisser</span>
           </p>
         ) : null}
       </div>
+
+      {/* Parcours COD : remise des espèces au marchand après livraison */}
+      {mission.isCod && mission.step === "delivered" && !mission.merchantCashRemittedAt ? (
+        <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-4">
+          <div className="flex items-start gap-2.5">
+            <Banknote className="mt-0.5 size-5 shrink-0 text-amber-800" />
+            <div className="min-w-0 flex-1">
+              <h4 className="text-sm font-bold text-amber-950">
+                Espèces à remettre au marchand : {formatXof(mission.merchantCashAmount || mission.productTotal || 0)}
+              </h4>
+              <p className="mt-1 text-caption leading-relaxed text-amber-900">
+                Vous avez encaissé le règlement des produits auprès du client. Remettez cette somme à{" "}
+                <span className="font-semibold">{mission.merchantName}</span> puis confirmez le versement.
+              </p>
+              <div className="mt-3">
+                <MerchantRemittanceButton deliveryId={mission.id} merchantName={mission.merchantName} />
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {mission.isCod && mission.merchantCashRemittedAt ? (
+        <p className="flex items-center gap-2 rounded-2xl bg-leaf-soft/50 px-3.5 py-2.5 text-caption font-semibold text-leaf-deep">
+          <CheckCircle2 className="size-4 shrink-0 text-primary" />
+          Espèces remises au marchand ({formatXof(mission.merchantCashAmount || mission.productTotal || 0)})
+        </p>
+      ) : null}
 
       {/* État exceptionnel : le coursier comprend immédiatement la situation. */}
       {mission.step === "blocked" ? (
@@ -136,6 +187,7 @@ export default function MissionCard({ mission }: { mission: Mission }) {
           <AuditLine label="Commande récupérée" at={mission.pickedUpAt} />
           <AuditLine label="Départ vers le client" at={mission.routeToClientAt} />
           <AuditLine label="Livraison confirmée (code client)" at={mission.otpVerifiedAt ?? null} />
+          <AuditLine label="Espèces remises au marchand" at={mission.merchantCashRemittedAt ?? null} />
           <AuditLine label="Retour au marchand" at={mission.returnedAt ?? null} />
         </div>
         {!closed ? <IssueSheet deliveryId={mission.id} hasIncident={mission.hasIncident} /> : null}

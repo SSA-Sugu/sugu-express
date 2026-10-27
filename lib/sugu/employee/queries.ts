@@ -144,6 +144,9 @@ type RawDelivery = {
   otp_locked_until?: string | null;
   payment_release_state?: PaymentReleaseState | null;
   cash_collected?: boolean | null;
+  merchant_cash_amount?: number | null;
+  merchant_cash_collected?: boolean | null;
+  merchant_cash_remitted_at?: string | null;
   returned_at?: string | null;
   order?: unknown;
 };
@@ -154,6 +157,10 @@ type RawOrder = {
   recipient_phone?: string | null;
   lat?: number | null;
   lng?: number | null;
+  payment_method?: string | null;
+  payment_status?: string | null;
+  product_total?: number | null;
+  delivery_cash?: number | null;
   merchant?: unknown;
 };
 
@@ -172,11 +179,15 @@ function first<T>(value: unknown): T | null {
 }
 
 const DELIVERY_SELECT =
-  "id, status, computed_fee, distance_km, confirmed_at, delivered_at, route_to_pickup_at, picked_up_at, route_to_client_at, otp_verified_at, otp_attempts, otp_locked_until, payment_release_state, cash_collected, returned_at, order:orders(id, recipient_name, recipient_phone, lat, lng, merchant:merchants(id, name, contact, lat, lng))";
+  "id, status, computed_fee, distance_km, confirmed_at, delivered_at, route_to_pickup_at, picked_up_at, route_to_client_at, otp_verified_at, otp_attempts, otp_locked_until, payment_release_state, cash_collected, merchant_cash_amount, merchant_cash_collected, merchant_cash_remitted_at, returned_at, order:orders(id, recipient_name, recipient_phone, lat, lng, payment_method, payment_status, product_total, delivery_cash, merchant:merchants(id, name, contact, lat, lng))";
 
 function toMission(d: RawDelivery, openIncidentType: IncidentType | null): Mission {
   const order = first<RawOrder>(d.order);
   const merchant = first<RawMerchant>(order?.merchant);
+  const isCod = order?.payment_method === "cash_on_delivery" || order?.payment_status === "cash_on_delivery";
+  const productTotal = Number(order?.product_total ?? 0);
+  const merchantCashAmount = Number(d.merchant_cash_amount ?? productTotal);
+
   return {
     id: d.id,
     orderRef: `#SU-${shortId(order?.id ?? d.id)}`,
@@ -210,6 +221,11 @@ function toMission(d: RawDelivery, openIncidentType: IncidentType | null): Missi
     otpLockedUntil: d.otp_locked_until ?? null,
     paymentReleaseState: d.payment_release_state ?? "held",
     cashCollected: d.cash_collected ?? false,
+    merchantCashAmount,
+    merchantCashCollected: d.merchant_cash_collected ?? false,
+    merchantCashRemittedAt: d.merchant_cash_remitted_at ?? null,
+    isCod,
+    productTotal,
     returnedAt: d.returned_at ?? null,
   };
 }
