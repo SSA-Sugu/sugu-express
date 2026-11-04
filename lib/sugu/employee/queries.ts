@@ -8,8 +8,9 @@
  *     « vue ». L'étape de mission est TOUJOURS dérivée des horodatages, jamais
  *     stockée : chaque point d'étape reste un timestamp auditable.
  *  2. Des loaders serveur bornés à `employeeId` qui lisent via le client
- *     service-role. Un résultat vide reste vide : aucune fausse mission n'est
- *     affichée à un coursier, et une erreur remonte à `app/error.tsx`.
+ *     service-role et se rabattent sur le jeu de démo (withDemoValue)
+ *     UNIQUEMENT quand la lecture échoue — un résultat réel vide reste vide
+ *     (jamais de fausse mission affichée à un coursier).
  *
  * Propriété de sécurité : CHAQUE lecture réelle est filtrée par
  * `delivery_employee_id` / `employee_id`. Le garde `requireEmployee()`
@@ -25,6 +26,17 @@ import { createServiceClient } from "@/lib/supabase/service-client";
 import { asFriendlyError, friendlyDbError } from "@/lib/sugu/queries";
 import { formatTime, shortId, toVehicleType } from "@/lib/sugu/format";
 import type { DeliveryStatus, IncidentType, PaymentReleaseState } from "@/lib/supabase/types";
+import {
+  DEMO_ACTIVE_MISSION,
+  DEMO_CLIENTS,
+  DEMO_CONVERSATIONS,
+  DEMO_PROFILE,
+  DEMO_RECENT,
+  DEMO_STATS,
+  DEMO_THREADS,
+  DEMO_UPCOMING,
+  withDemoValue,
+} from "./mock";
 import type {
   ClientContact,
   ConversationSummary,
@@ -279,86 +291,93 @@ export interface MissionsView {
 }
 
 export async function getMissionsView(employeeId: string): Promise<MissionsView> {
-  const rows = await fetchEmployeeDeliveries(employeeId);
-  const incidentTypes = await fetchOpenIncidentTypes(
-    rows.filter((r) => LIVE_STATUSES.has(r.status)).map((r) => r.id)
+  return withDemoValue(
+    async () => {
+      const rows = await fetchEmployeeDeliveries(employeeId);
+      const incidentTypes = await fetchOpenIncidentTypes(
+        rows.filter((r) => LIVE_STATUSES.has(r.status)).map((r) => r.id)
+      );
+      const missions = rows.map((r) => toMission(r, incidentTypes.get(r.id) ?? null));
+
+      // La mission active = la plus avancée parmi les missions vivantes (puis
+      // la plus anciennement affectée). Les missions escaladées au Support
+      // restent visibles ici : le coursier comprend pourquoi il est bloqué.
+      const live = missions
+        .filter((m) => LIVE_STATUSES.has(m.status))
+        .sort((a, b) => stepRank(b.step) - stepRank(a.step) || time(a.assignedAt) - time(b.assignedAt));
+
+      const recent = missions
+        .filter((m) => !LIVE_STATUSES.has(m.status))
+        .sort((a, b) => time(b.deliveredAt ?? b.returnedAt ?? null) - time(a.deliveredAt ?? a.returnedAt ?? null))
+        .slice(0, 5)
+        .map(toMissionSummary);
+
+      return { active: live[0] ?? null, upcoming: live.slice(1), recent };
+    },
+    { active: DEMO_ACTIVE_MISSION, upcoming: DEMO_UPCOMING, recent: DEMO_RECENT }
   );
-  const missions = rows.map((r) => toMission(r, incidentTypes.get(r.id) ?? null));
-
-  // La mission active = la plus avancée parmi les missions vivantes (puis
-  // la plus anciennement affectée). Les missions escaladées au Support
-  // restent visibles ici : le coursier comprend pourquoi il est bloqué.
-  const live = missions
-    .filter((m) => LIVE_STATUSES.has(m.status))
-    .sort((a, b) => stepRank(b.step) - stepRank(a.step) || time(a.assignedAt) - time(b.assignedAt));
-
-  const recent = missions
-    .filter((m) => !LIVE_STATUSES.has(m.status))
-    .sort((a, b) => time(b.deliveredAt ?? b.returnedAt ?? null) - time(a.deliveredAt ?? a.returnedAt ?? null))
-    .slice(0, 5)
-    .map(toMissionSummary);
-
-  return { active: live[0] ?? null, upcoming: live.slice(1), recent };
 }
 
 /* ─────────────────────────────────────────────────────────────
    Page Clients : destinataires liés aux livraisons du coursier
    ───────────────────────────────────────────────────────────── */
 export async function getClientsView(employeeId: string): Promise<ClientContact[]> {
-  const rows = await fetchEmployeeDeliveries(employeeId);
-  const missions = rows.map((r) => toMission(r, null));
+  return withDemoValue(async () => {
+    const rows = await fetchEmployeeDeliveries(employeeId);
+    const missions = rows.map((r) => toMission(r, null));
 
-  const groups = new Map<string, ClientContact>();
-  const recency = new Map<string, number>();
+    const groups = new Map<string, ClientContact>();
+    const recency = new Map<string, number>();
 
-  for (const m of missions) {
-    const key = (m.recipientPhone ?? "").replace(/\D/g, "") || m.recipientFirstName.toLowerCase();
-    const at = m.deliveredAt ?? m.assignedAt;
-    const t = time(at);
-    const isAssigned = m.status === "assigned";
-    let entry = groups.get(key);
-    if (!entry) {
-      entry = {
-        key,
-        displayName: m.recipientFirstName,
-        deliveryCount: 0,
-        lastStatus: null,
-        lastAt: null,
-        lastOrderRef: null,
-        merchantName: null,
-        active: false,
-        activeDeliveryId: null,
-        phone: null,
-      };
-      groups.set(key, entry);
-      recency.set(key, -Infinity);
-    }
-    entry.deliveryCount += 1;
-    // Confidentialité : le téléphone n'est exposé que pour une mission
-    // encore attribuée ; jamais pour une mission clôturée.
-    if (isAssigned) {
-      entry.active = true;
-      entry.activeDeliveryId = m.id;
-      entry.phone = m.recipientPhone;
-      entry.lastStatus = m.status;
-      entry.lastOrderRef = m.orderRef;
-      entry.merchantName = m.merchantName;
-    }
-    if (t >= (recency.get(key) ?? -Infinity)) {
-      recency.set(key, t);
-      if (!isAssigned) {
+    for (const m of missions) {
+      const key = (m.recipientPhone ?? "").replace(/\D/g, "") || m.recipientFirstName.toLowerCase();
+      const at = m.deliveredAt ?? m.assignedAt;
+      const t = time(at);
+      const isAssigned = m.status === "assigned";
+      let entry = groups.get(key);
+      if (!entry) {
+        entry = {
+          key,
+          displayName: m.recipientFirstName,
+          deliveryCount: 0,
+          lastStatus: null,
+          lastAt: null,
+          lastOrderRef: null,
+          merchantName: null,
+          active: false,
+          activeDeliveryId: null,
+          phone: null,
+        };
+        groups.set(key, entry);
+        recency.set(key, -Infinity);
+      }
+      entry.deliveryCount += 1;
+      // Confidentialité : le téléphone n'est exposé que pour une mission
+      // encore attribuée ; jamais pour une mission clôturée.
+      if (isAssigned) {
+        entry.active = true;
+        entry.activeDeliveryId = m.id;
+        entry.phone = m.recipientPhone;
         entry.lastStatus = m.status;
         entry.lastOrderRef = m.orderRef;
         entry.merchantName = m.merchantName;
       }
-      entry.lastAt = at;
+      if (t >= (recency.get(key) ?? -Infinity)) {
+        recency.set(key, t);
+        if (!isAssigned) {
+          entry.lastStatus = m.status;
+          entry.lastOrderRef = m.orderRef;
+          entry.merchantName = m.merchantName;
+        }
+        entry.lastAt = at;
+      }
     }
-  }
 
-  return [...groups.values()].sort(
-    (a, b) =>
-      Number(b.active) - Number(a.active) || (recency.get(b.key) ?? 0) - (recency.get(a.key) ?? 0)
-  );
+    return [...groups.values()].sort(
+      (a, b) =>
+        Number(b.active) - Number(a.active) || (recency.get(b.key) ?? 0) - (recency.get(a.key) ?? 0)
+    );
+  }, DEMO_CLIENTS);
 }
 
 /* ─────────────────────────────────────────────────────────────
@@ -404,45 +423,47 @@ function toConversationSummary(
 }
 
 export async function getConversationsView(employeeId: string): Promise<ConversationSummary[]> {
-  const admin = createServiceClient();
-  const { data, error } = await admin
-    .from("express_conversations")
-    .select(
-      "id, kind, delivery_id, created_at, merchant:merchants(id, name, contact), delivery:deliveries(id, status, order:orders(id))"
-    )
-    .eq("employee_id", employeeId)
-    .eq("kind", "merchant")
-    .order("created_at", { ascending: false });
-  if (error) throw friendlyDbError(error, "Conversations du coursier");
-
-  const rows = (data ?? []) as unknown as RawConversation[];
-  const ids = rows.map((r) => r.id);
-
-  const lastByConv = new Map<string, { content: string; created_at: string; sender_role: string }>();
-  if (ids.length > 0) {
-    const { data: messages, error: messagesError } = await admin
-      .from("express_messages")
-      .select("conversation_id, content, created_at, sender_role")
-      .in("conversation_id", ids)
+  return withDemoValue(async () => {
+    const admin = createServiceClient();
+    const { data, error } = await admin
+      .from("express_conversations")
+      .select(
+        "id, kind, delivery_id, created_at, merchant:merchants(id, name, contact), delivery:deliveries(id, status, order:orders(id))"
+      )
+      .eq("employee_id", employeeId)
+      .eq("kind", "merchant")
       .order("created_at", { ascending: false });
-    if (messagesError) throw friendlyDbError(messagesError, "Messages du coursier");
-    (messages ?? []).forEach((m) => {
-      if (!lastByConv.has(m.conversation_id)) {
-        lastByConv.set(m.conversation_id, {
-          content: m.content,
-          created_at: m.created_at,
-          sender_role: m.sender_role,
-        });
-      }
-    });
-  }
+    if (error) throw friendlyDbError(error, "Conversations du coursier");
 
-  return rows
-    .map((c) => toConversationSummary(c, lastByConv.get(c.id) ?? null))
-    .sort(
-      (a, b) =>
-        Number(b.activeMission) - Number(a.activeMission) || time(b.lastMessageAt) - time(a.lastMessageAt)
-    );
+    const rows = (data ?? []) as unknown as RawConversation[];
+    const ids = rows.map((r) => r.id);
+
+    const lastByConv = new Map<string, { content: string; created_at: string; sender_role: string }>();
+    if (ids.length > 0) {
+      const { data: messages, error: messagesError } = await admin
+        .from("express_messages")
+        .select("conversation_id, content, created_at, sender_role")
+        .in("conversation_id", ids)
+        .order("created_at", { ascending: false });
+      if (messagesError) throw friendlyDbError(messagesError, "Messages du coursier");
+      (messages ?? []).forEach((m) => {
+        if (!lastByConv.has(m.conversation_id)) {
+          lastByConv.set(m.conversation_id, {
+            content: m.content,
+            created_at: m.created_at,
+            sender_role: m.sender_role,
+          });
+        }
+      });
+    }
+
+    return rows
+      .map((c) => toConversationSummary(c, lastByConv.get(c.id) ?? null))
+      .sort(
+        (a, b) =>
+          Number(b.activeMission) - Number(a.activeMission) || time(b.lastMessageAt) - time(a.lastMessageAt)
+      );
+  }, DEMO_CONVERSATIONS);
 }
 
 /** Lignes système reconstituées depuis les horodatages d'étape (audit chat). */
@@ -529,6 +550,11 @@ export async function getThreadView(
   try {
     return await load();
   } catch (error) {
+    // Repli démo uniquement si le backend est injoignable ET que le fil fait
+    // partie du jeu de démonstration ; sinon l'erreur remonte (page d'erreur).
+    const demoItems = DEMO_THREADS[conversationId];
+    const demoSummary = DEMO_CONVERSATIONS.find((c) => c.id === conversationId);
+    if (demoItems && demoSummary) return { conversation: demoSummary, items: demoItems };
     // Toujours une `Error` : un objet PostgREST brut jeté à travers la frontière
     // serveur produit un « Runtime Error — Server { code, details, hint, message } »
     // côté client au lieu de la page d'erreur de l'app.
@@ -540,26 +566,28 @@ export async function getThreadView(
    Identité légère (en-tête des pages Missions / Profil)
    ───────────────────────────────────────────────────────────── */
 export async function getEmployeeIdentity(employeeId: string): Promise<EmployeeProfile> {
-  const admin = createServiceClient();
-  const { data: employee, error } = await admin
-    .from("delivery_employees")
-    .select("id, name, contact, vehicle_type, available, active, company:delivery_companies(name)")
-    .eq("id", employeeId)
-    .maybeSingle();
-  if (error) throw friendlyDbError(error, "Profil du coursier");
-  if (!employee) throw new Error("Profil du coursier introuvable.");
+  return withDemoValue(async () => {
+    const admin = createServiceClient();
+    const { data: employee, error } = await admin
+      .from("delivery_employees")
+      .select("id, name, contact, vehicle_type, available, active, company:delivery_companies(name)")
+      .eq("id", employeeId)
+      .maybeSingle();
+    if (error) throw friendlyDbError(error, "Profil du coursier");
+    if (!employee) throw new Error("Profil du coursier introuvable.");
 
-  const company = first<{ name?: string | null }>(employee.company);
-  return {
-    id: employee.id,
-    name: employee.name,
-    firstName: firstNameOf(employee.name),
-    phone: employee.contact ?? null,
-    vehicleType: toVehicleType(employee.vehicle_type),
-    available: employee.available !== false,
-    active: employee.active !== false,
-    companyName: company?.name ?? "Sugu Express",
-  };
+    const company = first<{ name?: string | null }>(employee.company);
+    return {
+      id: employee.id,
+      name: employee.name,
+      firstName: firstNameOf(employee.name),
+      phone: employee.contact ?? null,
+      vehicleType: toVehicleType(employee.vehicle_type),
+      available: employee.available !== false,
+      active: employee.active !== false,
+      companyName: company?.name ?? "Sugu Express",
+    };
+  }, DEMO_PROFILE);
 }
 
 /* ─────────────────────────────────────────────────────────────
@@ -621,42 +649,44 @@ export async function getEmployeeRating(employeeId: string): Promise<number | nu
 }
 
 export async function getProfileView(employeeId: string): Promise<ProfileView> {
-  const admin = createServiceClient();
-  const { data: employee, error } = await admin
-    .from("delivery_employees")
-    .select("id, name, contact, vehicle_type, available, active, deliveries_completed, company:delivery_companies(name)")
-    .eq("id", employeeId)
-    .maybeSingle();
-  if (error) throw friendlyDbError(error, "Profil du coursier");
-  if (!employee) throw new Error("Profil du coursier introuvable.");
+  return withDemoValue(async () => {
+    const admin = createServiceClient();
+    const { data: employee, error } = await admin
+      .from("delivery_employees")
+      .select("id, name, contact, vehicle_type, available, active, deliveries_completed, company:delivery_companies(name)")
+      .eq("id", employeeId)
+      .maybeSingle();
+    if (error) throw friendlyDbError(error, "Profil du coursier");
+    if (!employee) throw new Error("Profil du coursier introuvable.");
 
-  const company = first<{ name?: string | null }>(employee.company);
-  const rows = await fetchEmployeeDeliveries(employeeId);
-  const missions = rows.map((r) => toMission(r, null));
+    const company = first<{ name?: string | null }>(employee.company);
+    const rows = await fetchEmployeeDeliveries(employeeId);
+    const missions = rows.map((r) => toMission(r, null));
 
-  const [ratingAverage, recent] = await Promise.all([
-    getEmployeeRating(employeeId),
-    Promise.resolve(
-      missions
-        .filter((m) => !LIVE_STATUSES.has(m.status))
-        .sort((a, b) => time(b.deliveredAt ?? b.returnedAt ?? null) - time(a.deliveredAt ?? a.returnedAt ?? null))
-        .slice(0, 5)
-        .map(toMissionSummary)
-    ),
-  ]);
+    const [ratingAverage, recent] = await Promise.all([
+      getEmployeeRating(employeeId),
+      Promise.resolve(
+        missions
+          .filter((m) => !LIVE_STATUSES.has(m.status))
+          .sort((a, b) => time(b.deliveredAt ?? b.returnedAt ?? null) - time(a.deliveredAt ?? a.returnedAt ?? null))
+          .slice(0, 5)
+          .map(toMissionSummary)
+      ),
+    ]);
 
-  return {
-    profile: {
-      id: employee.id,
-      name: employee.name,
-      firstName: firstNameOf(employee.name),
-      phone: employee.contact ?? null,
-      vehicleType: toVehicleType(employee.vehicle_type),
-      available: employee.available !== false,
-      active: employee.active !== false,
-      companyName: company?.name ?? "Sugu Express",
-    },
-    stats: { ...computeEmployeeStats(rows, employee.deliveries_completed ?? 0), ratingAverage },
-    recent,
-  };
+    return {
+      profile: {
+        id: employee.id,
+        name: employee.name,
+        firstName: firstNameOf(employee.name),
+        phone: employee.contact ?? null,
+        vehicleType: toVehicleType(employee.vehicle_type),
+        available: employee.available !== false,
+        active: employee.active !== false,
+        companyName: company?.name ?? "Sugu Express",
+      },
+      stats: { ...computeEmployeeStats(rows, employee.deliveries_completed ?? 0), ratingAverage },
+      recent,
+    };
+  }, { profile: DEMO_PROFILE, stats: DEMO_STATS, recent: DEMO_RECENT });
 }

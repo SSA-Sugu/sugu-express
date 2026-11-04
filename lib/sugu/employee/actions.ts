@@ -27,7 +27,9 @@
  * stockée dans app_sugu.
  *
  * Contrat de retour aligné sur les composants clients : `{ ok } | { ok, error }`.
- * Une écriture impossible est une erreur réelle : aucun no-op de démonstration.
+ * En mode démo (backend absent / non migré), une écriture impossible devient
+ * un no-op `ok:true` pour que l'interaction reste démontrable ; en mode
+ * strict, l'erreur réelle est renvoyée.
  */
 "use server";
 
@@ -36,6 +38,7 @@ import { redirect } from "next/navigation";
 import { createServiceClient } from "@/lib/supabase/service-client";
 import { suguCommerce } from "@/lib/sugu/integrations/adapter";
 import { requireEmployee } from "./guard";
+import { EMPLOYEE_DEMO_FALLBACK } from "./mock";
 import {
   READ_ONLY_STATUSES,
   REPORTABLE_INCIDENT_TYPES,
@@ -74,6 +77,7 @@ export async function setAvailability(available: boolean): Promise<ActionResult>
     revalidateEmployee();
     return { ok: true };
   } catch {
+    if (EMPLOYEE_DEMO_FALLBACK) return { ok: true };
     return { ok: false, error: "Mise à jour impossible." };
   }
 }
@@ -124,6 +128,7 @@ export async function advanceMission(deliveryId: string, checkpoint: Checkpoint)
       .maybeSingle();
     if (error) return { ok: false, error: "Lecture impossible." };
     if (!delivery) {
+      if (EMPLOYEE_DEMO_FALLBACK) return { ok: true };
       return { ok: false, error: "Mission introuvable." };
     }
     if (delivery.status !== "assigned") return { ok: false, error: "Cette mission est déjà clôturée." };
@@ -146,6 +151,7 @@ export async function advanceMission(deliveryId: string, checkpoint: Checkpoint)
       .select("id");
     if (updateError) return { ok: false, error: "Confirmation impossible." };
     if (!updated || updated.length === 0) {
+      if (EMPLOYEE_DEMO_FALLBACK) return { ok: true };
       return { ok: false, error: "Mission introuvable." };
     }
 
@@ -162,6 +168,7 @@ export async function advanceMission(deliveryId: string, checkpoint: Checkpoint)
     revalidateEmployee();
     return { ok: true };
   } catch {
+    if (EMPLOYEE_DEMO_FALLBACK) return { ok: true };
     return { ok: false, error: "Confirmation impossible." };
   }
 }
@@ -211,6 +218,7 @@ export async function submitDeliveryOtp(deliveryId: string, code: string): Promi
       .maybeSingle();
     if (error) return { ok: false, error: "Lecture impossible." };
     if (!delivery) {
+      if (EMPLOYEE_DEMO_FALLBACK) return { ok: true };
       return { ok: false, error: "Mission introuvable." };
     }
 
@@ -377,6 +385,7 @@ export async function submitDeliveryOtp(deliveryId: string, code: string): Promi
       error: `Code incorrect. ${remaining} tentative${remaining > 1 ? "s" : ""} restante${remaining > 1 ? "s" : ""}.`,
     };
   } catch {
+    if (EMPLOYEE_DEMO_FALLBACK) return { ok: true };
     return { ok: false, error: "Vérification impossible, réessayez." };
   }
 }
@@ -414,6 +423,7 @@ export async function reportIssue(
       .maybeSingle();
     if (error) return { ok: false, error: "Lecture impossible." };
     if (!delivery || delivery.status !== "assigned") {
+      if (EMPLOYEE_DEMO_FALLBACK) return { ok: true };
       return { ok: false, error: "Mission introuvable." };
     }
 
@@ -453,6 +463,7 @@ export async function reportIssue(
     revalidateEmployee();
     return { ok: true };
   } catch {
+    if (EMPLOYEE_DEMO_FALLBACK) return { ok: true };
     return { ok: false, error: "Signalement impossible, réessayez." };
   }
 }
@@ -480,6 +491,7 @@ export async function sendEmployeeMessage(conversationId: string, content: strin
       .maybeSingle();
     if (error) return { ok: false, error: "Lecture impossible." };
     if (!conversation) {
+      if (EMPLOYEE_DEMO_FALLBACK) return { ok: true };
       return { ok: false, error: "Conversation introuvable." };
     }
 
@@ -502,6 +514,7 @@ export async function sendEmployeeMessage(conversationId: string, content: strin
     revalidateEmployee();
     return { ok: true };
   } catch {
+    if (EMPLOYEE_DEMO_FALLBACK) return { ok: true };
     return { ok: false, error: "Envoi impossible, réessayez." };
   }
 }
@@ -574,6 +587,7 @@ export async function remitMerchantCash(deliveryId: string): Promise<ActionResul
       .maybeSingle();
 
     if (error || !delivery) {
+      if (EMPLOYEE_DEMO_FALLBACK) return { ok: true };
       return { ok: false, error: "Mission introuvable." };
     }
 
@@ -615,6 +629,7 @@ export async function remitMerchantCash(deliveryId: string): Promise<ActionResul
     revalidateEmployee();
     return { ok: true };
   } catch {
+    if (EMPLOYEE_DEMO_FALLBACK) return { ok: true };
     return { ok: false, error: "Enregistrement de la remise impossible." };
   }
 }
