@@ -188,11 +188,14 @@ function toMission(d: RawDelivery, openIncidentType: IncidentType | null): Missi
   const order = first<RawOrder>(d.order);
   const merchant = first<RawMerchant>(order?.merchant);
   const isCod =
-    order?.payment_method === "cash_on_delivery" &&
-    order?.payment_status === "cash_on_delivery";
-  const isCodPaidOnline =
-    order?.payment_method === "ligdicash" &&
+    order?.payment_method === "cash_on_delivery" ||
+    order?.payment_status === "cash_on_delivery" ||
     order?.payment_status === "cash_on_delivery_paid_online";
+  const paymentReference = order?.payment_reference ?? null;
+  const isCashRemitted = Boolean(paymentReference?.startsWith("CASH-REMITTED-"));
+  const isCodPaidOnline =
+    order?.payment_status === "cash_on_delivery_paid_online" ||
+    (Boolean(paymentReference) && !isCashRemitted);
   const productTotal = Number(order?.product_total ?? 0);
   const merchantCashAmount = Number(d.merchant_cash_amount ?? productTotal);
   const step = missionStepOf({
@@ -202,12 +205,12 @@ function toMission(d: RawDelivery, openIncidentType: IncidentType | null): Missi
     route_to_client_at: d.route_to_client_at ?? null,
     delivered_at: d.delivered_at ?? null,
   });
-  // Le lien est prêt avec la mission dès qu'elle est attribuée ; il disparaît
-  // dès qu'une référence de paiement (lien ou espèces) existe.
+  // Lien de paiement COD : il « arrive » avec la mission dès qu'elle est
+  // attribuée, jusqu'au règlement des produits (cod-link.ts).
   const codPaymentStage = codLinkStage({
     step,
     isCod,
-    paymentReference: order?.payment_reference ?? null,
+    paymentReference,
   });
   const codPaymentUrl = codPaymentStage
     ? buildCodPaymentUrl(order?.biolink_order_id, {

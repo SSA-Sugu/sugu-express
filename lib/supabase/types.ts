@@ -23,7 +23,12 @@ export type DeliveryStatus =
   /** Incident ouvert bloquant le cours normal (W-06, FR-15). */
   | "incident";
 
-export type PersonaRole = "merchant" | "company" | "employee" | "org" | "support";
+/**
+ * Personas de l'app. `support` = dev principal (aussi le compte plateforme
+ * historique `org`) ; `support_admin` = admin ajouté par le dev principal :
+ * il traite les litiges mais ne gère ni les sociétés ni l'équipe (migration 012).
+ */
+export type PersonaRole = "merchant" | "company" | "employee" | "org" | "support" | "support_admin";
 export type ExpressSender = "merchant" | "employee" | "client";
 /**
  * Nature d'un fil de discussion. Le coursier n'échange dans l'application
@@ -61,6 +66,18 @@ export type IncidentType =
 
 /** Cycle de vie d'un incident (W-06). */
 export type IncidentStatus = "open" | "returned_to_merchant" | "resolved";
+
+/** Issue d'un litige clos par le Support (migration 012). */
+export type ResolutionKind =
+  | "resolved"
+  | "no_action"
+  | "founded"
+  | "payment_released"
+  | "payment_blocked"
+  | "return_confirmed";
+
+/** Objet visé par une entrée du journal d'audit Support (migration 012). */
+export type AuditTarget = "company" | "support_member" | "incident" | "settings";
 
 /** État du rapprochement des espèces (W-07, FR-14). */
 export type ReconciliationStatus = "due" | "reconciled" | "discrepancy";
@@ -106,6 +123,11 @@ export type Database = {
           approved_at: string | null;
           suspended_at: string | null;
           created_at: string;
+          manager_name: string | null;
+          manager_phone: string | null;
+          manager_email: string | null;
+          created_by: string | null;
+          archived_at: string | null;
         };
         Insert: {
           id?: string;
@@ -121,6 +143,11 @@ export type Database = {
           approved_at?: string | null;
           suspended_at?: string | null;
           created_at?: string;
+          manager_name?: string | null;
+          manager_phone?: string | null;
+          manager_email?: string | null;
+          created_by?: string | null;
+          archived_at?: string | null;
         };
         Update: Partial<Database["app_sugu"]["Tables"]["delivery_companies"]["Insert"]>;
       };
@@ -265,6 +292,7 @@ export type Database = {
           platform_fee_per_delivery: number;
           offer_window_minutes: number;
           max_distance_km: number;
+          support_whatsapp_number: string | null;
         };
         Insert: {
           id?: number;
@@ -272,6 +300,7 @@ export type Database = {
           platform_fee_per_delivery?: number;
           offer_window_minutes?: number;
           max_distance_km?: number;
+          support_whatsapp_number?: string | null;
         };
         Update: Partial<Database["app_sugu"]["Tables"]["platform_settings"]["Insert"]>;
       };
@@ -325,6 +354,9 @@ export type Database = {
           merchant_confirmed_at: string | null;
           created_at: string;
           resolved_at: string | null;
+          claimed_by: string | null;
+          claimed_at: string | null;
+          resolution_kind: ResolutionKind | null;
         };
         Insert: {
           id?: string;
@@ -339,6 +371,9 @@ export type Database = {
           merchant_confirmed_at?: string | null;
           created_at?: string;
           resolved_at?: string | null;
+          claimed_by?: string | null;
+          claimed_at?: string | null;
+          resolution_kind?: ResolutionKind | null;
         };
         Update: Partial<Database["app_sugu"]["Tables"]["delivery_incidents"]["Insert"]>;
       };
@@ -449,6 +484,56 @@ export type Database = {
           created_at?: string;
         };
         Update: Partial<Database["app_sugu"]["Tables"]["merchant_cash_settlements"]["Insert"]>;
+      };
+      support_members: {
+        Row: {
+          id: string;
+          display_name: string;
+          email: string | null;
+          phone: string | null;
+          active: boolean;
+          created_by: string | null;
+          created_at: string;
+          deactivated_at: string | null;
+        };
+        Insert: {
+          id: string;
+          display_name: string;
+          email?: string | null;
+          phone?: string | null;
+          active?: boolean;
+          created_by?: string | null;
+          created_at?: string;
+          deactivated_at?: string | null;
+        };
+        Update: Partial<Database["app_sugu"]["Tables"]["support_members"]["Insert"]>;
+      };
+      support_audit_log: {
+        Row: {
+          id: string;
+          actor_id: string | null;
+          actor_name: string;
+          actor_role: string;
+          action: string;
+          target_type: AuditTarget;
+          target_id: string | null;
+          summary: string;
+          details: Json;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          actor_id?: string | null;
+          actor_name?: string;
+          actor_role?: string;
+          action: string;
+          target_type: AuditTarget;
+          target_id?: string | null;
+          summary: string;
+          details?: Json;
+          created_at?: string;
+        };
+        Update: Partial<Database["app_sugu"]["Tables"]["support_audit_log"]["Insert"]>;
       };
       delivery_ratings: {
         Row: {

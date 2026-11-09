@@ -1,21 +1,22 @@
-import { Building2, CheckCircle2, Inbox } from "lucide-react";
-import { Card, EmptyState } from "@/components/ui";
-import IncidentsView from "@/components/support/incidents-view";
-import CompaniesView from "@/components/support/companies-view";
+import Link from "next/link";
+import { AlertTriangle, ArrowRight, CheckCircle2, Hand, Inbox, UserRoundCheck } from "lucide-react";
+import { StatCard } from "@/components/ui";
+import DisputesBoard from "@/components/support/disputes-board";
 import { requireSupport } from "@/lib/sugu/support/guard";
+import { can } from "@/lib/sugu/permissions";
 import { sweepExpiredOffersGlobal, sweepPendingDispatch } from "@/lib/sugu/dispatch";
-import { getCompaniesForSupport, getSupportQueue } from "@/lib/sugu/support/queries";
-import { INCIDENT_TYPE_LABELS } from "@/lib/sugu/employee/types";
-import { formatRelative, shortId } from "@/lib/sugu/format";
+import { countResolvedLastDays, getCompaniesForSupport, getSupportQueue } from "@/lib/sugu/support/queries";
 
-export const metadata = { title: "Support Sugu" };
+export const metadata = { title: "Litiges — Support Sugu" };
 
 /**
  * app/org/page.tsx
- * Console Support Sugu — périmètre MVP du PRD :
- *   1. incidents à traiter (OTP épuisé à libérer/bloquer, retours à confirmer) ;
- *   2. historique des incidents résolus (audit : qui, quand, pourquoi) ;
- *   3. supervision des sociétés (approbation/suspension = éligibilité dispatch).
+ * Console des litiges du Support Sugu — dev principal ET admins support :
+ *   1. file des litiges à traiter (prise en charge, contact WhatsApp, notes,
+ *      résolution avec motif) ;
+ *   2. historique complet des litiges résolus (qui, quand, pourquoi).
+ * La gestion des sociétés, de l'équipe et le journal sont des pages à part,
+ * réservées au dev principal.
  */
 export default async function SupportPage() {
   const auth = await requireSupport();
@@ -27,134 +28,58 @@ export default async function SupportPage() {
   await sweepPendingDispatch();
   await sweepExpiredOffersGlobal();
 
-  const [queue, companies] = await Promise.all([getSupportQueue(), getCompaniesForSupport()]);
-  const awaiting = queue.open.filter((i) => i.awaitingOtpDecision || i.awaitingMerchantConfirm);
-  const watched = queue.open.filter((i) => !i.awaitingOtpDecision && !i.awaitingMerchantConfirm);
+  const [queue, companies] = await Promise.all([
+    getSupportQueue(),
+    // Le dev principal voit aussi les sociétés à approuver ; l'admin n'en a pas besoin.
+    auth.isOwner ? getCompaniesForSupport() : Promise.resolve([]),
+  ]);
+
+  const toDecide = queue.open.filter((i) => i.awaitingOtpDecision || i.awaitingMerchantConfirm).length;
+  const unclaimed = queue.open.filter((i) => !i.claimedById).length;
+  const mine = queue.open.filter((i) => i.claimedById === auth.userId).length;
+  const resolvedWeek = countResolvedLastDays(queue.resolved, 7);
+  const pendingCompanies = companies.filter((c) => c.status === "pending" && !c.archivedAt).length;
 
   return (
     <main className="mx-auto w-full max-w-[1280px] px-4 py-8 sm:px-8">
       <header className="mb-8 animate-fade-up">
-        <p className="text-caption font-semibold uppercase tracking-wide text-primary">
-          Sugu Operations
-        </p>
-        <h1 className="mt-1 text-h1 text-ink">Console de support</h1>
+        <p className="text-caption font-semibold uppercase tracking-wide text-primary">Sugu Operations</p>
+        <h1 className="mt-1 text-h1 text-ink">Litiges</h1>
         <p className="mt-1 text-sm text-ink-soft">
-          Résolution des incidents de livraison et supervision des sociétés. Toute décision est
-          journalisée avec son motif : le paiement d&apos;un marchand ne peut pas être libéré sans
-          trace.
+          Chaque litige a un responsable, une chronologie et une décision motivée : le paiement d&apos;un marchand ne
+          peut pas être libéré sans trace.
         </p>
       </header>
 
-      <section aria-labelledby="awaiting-title" className="mb-10">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 id="awaiting-title" className="text-h3 text-ink">
-              Décisions en attente
-            </h2>
-            <p className="text-sm text-ink-soft">
-              OTP épuisé (libérer ou bloquer) et retours marchand à confirmer.
-            </p>
-          </div>
-          {awaiting.length > 0 ? (
-            <span className="rounded-full bg-destructive/10 px-3 py-1 text-caption font-bold text-destructive">
-              {awaiting.length} à traiter
-            </span>
-          ) : null}
-        </div>
-
-        {awaiting.length === 0 ? (
-          <EmptyState
-            icon={CheckCircle2}
-            title="Aucune décision en attente"
-            hint="Les livraisons bloquées par un OTP épuisé ou un retour marchand en attente de confirmation apparaîtront ici."
-          />
-        ) : (
-          <IncidentsView incidents={awaiting} />
-        )}
-      </section>
-
-      {watched.length > 0 ? (
-        <section aria-labelledby="watched-title" className="mb-10">
-          <div className="mb-4">
-            <h2 id="watched-title" className="text-h3 text-ink">
-              Incidents suivis par les sociétés
-            </h2>
-            <p className="text-sm text-ink-soft">
-              Signalements en cours de traitement par la société de livraison — aucune action Support
-              requise pour l&apos;instant.
-            </p>
-          </div>
-          <Card className="divide-y divide-border">
-            {watched.map((incident) => (
-              <div
-                key={incident.id}
-                className="flex flex-wrap items-center justify-between gap-2 px-5 py-3.5"
-              >
-                <p className="min-w-0 text-sm font-semibold text-ink">
-                  {INCIDENT_TYPE_LABELS[incident.incidentType]}
-                  <span className="ml-2 font-mono text-xs font-bold text-ink-soft">
-                    {incident.orderRef}
-                  </span>
-                </p>
-                <p className="text-caption text-ink-soft">
-                  {incident.companyName ?? "—"} · {formatRelative(incident.createdAt)}
-                </p>
-              </div>
-            ))}
-          </Card>
-        </section>
+      {auth.isOwner && pendingCompanies > 0 ? (
+        <Link
+          href="/org/companies"
+          className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-surface px-5 py-3.5 text-sm font-semibold text-ink shadow-card transition-all hover:shadow-lift"
+        >
+          <span>
+            {pendingCompanies} société{pendingCompanies > 1 ? "s" : ""} en attente d&apos;approbation
+          </span>
+          <span className="flex items-center gap-1.5 text-primary">
+            Gérer les sociétés <ArrowRight className="size-4" />
+          </span>
+        </Link>
       ) : null}
 
-      <section aria-labelledby="companies-title" className="mb-10">
-        <div className="mb-4">
-          <h2 id="companies-title" className="text-h3 text-ink">
-            Sociétés de livraison
-          </h2>
-          <p className="text-sm text-ink-soft">
-            Approuver une société la rend éligible aux offres ; la suspendre l&apos;en retire
-            immédiatement.
-          </p>
-        </div>
-        {companies.length === 0 ? (
-          <EmptyState
-            icon={Building2}
-            title="Aucune société enregistrée"
-            hint="Les sociétés de livraison apparaissent ici dès leur création."
-          />
-        ) : (
-          <CompaniesView companies={companies} />
-        )}
+      <section aria-label="Indicateurs" className="mb-8 grid grid-cols-2 gap-3 lg:grid-cols-5">
+        <StatCard label="À traiter" value={queue.open.length} icon={Inbox} tone={queue.open.length > 0 ? "forest" : "neutral"} />
+        <StatCard label="À décider" value={toDecide} icon={AlertTriangle} hint="OTP épuisé, retour marchand" />
+        <StatCard label="Non pris en charge" value={unclaimed} icon={Hand} />
+        <StatCard label="Mes dossiers" value={mine} icon={UserRoundCheck} />
+        <StatCard label="Résolus (7 j)" value={resolvedWeek} icon={CheckCircle2} tone="success" />
       </section>
 
-      <section aria-labelledby="history-title">
-        <div className="mb-4 flex items-center gap-2">
-          <Inbox className="size-4 text-primary" />
-          <h2 id="history-title" className="text-h3 text-ink">
-            Historique des résolutions
-          </h2>
-        </div>
-        {queue.resolved.length === 0 ? (
-          <p className="rounded-2xl bg-mist px-4 py-3 text-caption text-ink-soft">
-            Aucune résolution enregistrée pour l&apos;instant.
-          </p>
-        ) : (
-          <Card className="divide-y divide-border">
-            {queue.resolved.slice(0, 15).map((incident) => (
-              <div key={incident.id} className="grid gap-1 px-5 py-3.5">
-                <p className="text-sm font-semibold text-ink">
-                  {INCIDENT_TYPE_LABELS[incident.incidentType]}
-                  <span className="ml-2 font-mono text-xs font-bold text-ink-soft">
-                    #{shortId(incident.deliveryId)}
-                  </span>
-                </p>
-                <p className="text-caption text-ink-soft">
-                  {incident.resolutionNote ?? "Résolu"} · {formatRelative(incident.resolvedAt)}
-                </p>
-              </div>
-            ))}
-          </Card>
-        )}
-      </section>
+      <DisputesBoard
+        open={queue.open}
+        resolved={queue.resolved}
+        currentUserId={auth.userId}
+        isOwner={auth.isOwner}
+        canReleasePayment={can(auth.role, "release_block_payment")}
+      />
     </main>
   );
 }

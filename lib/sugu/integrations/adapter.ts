@@ -9,8 +9,9 @@
  *     Sugu (BR-10, FR-12).
  *   · LOCAL : sinon, un adaptateur déterministe permet à app_sugu de rester
  *     auto-cohérent et testable sans la couche Sugu :
- *       - OTP : valide uniquement si `SUGU_DEV_VALID_OTP` est défini et
- *         correspond. Sans cette variable, le code est refusé (fail-closed).
+ *       - OTP : comparé au SHA-256 de `app_biolink.orders.otp_hash` ; à défaut
+ *         de hash, `SUGU_DEV_VALID_OTP` peut servir de code de test. Sinon le
+ *         code est refusé (fail-closed).
  *         En production sans `SUGU_COMMERCE_URL`, l'adaptateur local est
  *         interdit. La valeur OTP n'est jamais persistée (BR-13).
  *       - Coordonnées marchand : lues dans `app_sugu.merchants`.
@@ -18,6 +19,7 @@
  * Cette couture est le point d'entrée où Sugu se branche ; aucune écriture dans
  * app_biolink n'est effectuée ici.
  */
+import { createHash, timingSafeEqual } from "node:crypto";
 import { createServiceClient } from "@/lib/supabase/service-client";
 import type {
   SuguCommerce,
@@ -65,20 +67,53 @@ function assertProductionGuard(): void {
   }
 }
 
+/** SHA-256 hex — même empreinte que `app_biolink.orders.otp_hash`. */
+function sha256Hex(value: string): string {
+  return createHash("sha256").update(value).digest("hex");
+}
+
+/** Comparaison à temps constant de deux empreintes SHA-256 hexadécimales. */
+function otpHashMatches(value: string, expectedHex: string): boolean {
+  const actual = Buffer.from(sha256Hex(value), "hex");
+  const expected = Buffer.from(expectedHex, "hex");
+  return actual.length > 0 && actual.length === expected.length && timingSafeEqual(actual, expected);
+}
+
 /** Adaptateur local déterministe (développement / tests, couche Sugu absente). */
 const localAdapter: SuguCommerce = {
-  async verifyDeliveryOtp(_orderRef, code): Promise<OtpVerificationResult> {
+  async verifyDeliveryOtp(orderRef, code): Promise<OtpVerificationResult> {
     assertProductionGuard();
-    const expected = process.env.SUGU_DEV_VALID_OTP;
     const trimmed = code.trim();
-    if (expected) {
-      return trimmed === expected
-        ? { valid: true, releaseToken: `local-release:${Date.now()}` }
+    if (!/^\d{4,6}$/.test(trimmed)) {
+      return { valid: false, reason: "invalid_code" };
+    }
+
+    // En local, la source de vérité est le hash OTP de la commande Biolink —
+    // exactement ce que fait le marchand pour une livraison manuelle. Aucun
+    // code statique de contournement n'est accepté.
+    const admin = createServiceClient();
+    // `createServiceClient()` est lié à app_sugu : la commande Biolink et son
+    // hash OTP vivent dans app_biolink, il faut donc changer de schéma.
+    const { data: order, error } = await admin
+      .schema("app_biolink")
+      .from("orders")
+      .select("otp_hash")
+      .eq("id", orderRef)
+      .maybeSingle();
+    if (error) return { valid: false, reason: "upstream_error" };
+
+    if (order?.otp_hash) {
+      return otpHashMatches(trimmed, order.otp_hash)
+        ? { valid: true, releaseToken: `local-hash:${Date.now()}` }
         : { valid: false, reason: "invalid_code" };
     }
-    // Aucun code de dev configuré : refus par défaut (fail-closed). Jamais
-    // d'acceptation inconditionnelle d'un code à 6 chiffres.
-    return { valid: false, reason: "invalid_code" };
+
+    // Compatibilité avec les environnements de développement qui fournissent
+    // un code de test explicite pour une commande sans hash (anciennes données).
+    const expected = process.env.SUGU_DEV_VALID_OTP;
+    return expected && trimmed === expected
+      ? { valid: true, releaseToken: `local-release:${Date.now()}` }
+      : { valid: false, reason: "invalid_code" };
   },
   async releaseProductPayment(): Promise<PaymentReleaseResult> {
     assertProductionGuard();

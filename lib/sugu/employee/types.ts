@@ -165,7 +165,15 @@ export interface Mission {
   returnedAt?: string | null;
   /* Suivi spécifique paiement à la livraison (COD) vs en ligne */
   isCod?: boolean;
+  /** Produits réglés par lien LigdiCash (jamais une remise d'espèces). */
   isCodPaidOnline?: boolean;
+  /**
+   * Lien de paiement des produits remis au coursier (COD non réglée, dès
+   * l'attribution → livrée). `codPaymentLinkAvailable` = le lien doit
+   * être affiché ; `codPaymentUrl` = l'URL prête à l'emploi (`null` si la
+   * configuration Biolink est inutilisable : le coursier peut alors la
+   * redemander). `codPaymentStage` pilote le texte de la carte.
+   */
   codPaymentLinkAvailable?: boolean;
   /** Lien déjà construit avec la mission, prêt à envoyer au client. */
   codPaymentUrl?: string | null;

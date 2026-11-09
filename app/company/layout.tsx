@@ -4,7 +4,9 @@ import { SuguMark } from "@/components/brand/logo";
 import { AuthDenied, PersonaBar } from "@/components/ui";
 import CompanyNav from "@/components/company/company-nav";
 import { requireCompanyManager } from "@/lib/sugu/manager/guard";
+import ContactSupportLink from "@/components/support/contact-support-link";
 import { getManagerCompany } from "@/lib/sugu/manager/queries";
+import { getSupportWhatsappNumber } from "@/lib/sugu/support/queries";
 
 /**
  * app/company/layout.tsx
@@ -23,7 +25,10 @@ export default async function CompanyLayout({ children }: { children: ReactNode 
     return <AuthDenied title="Espace gestionnaire — Sugu Express" />;
   }
 
-  const company = await getManagerCompany(auth.companyId);
+  const [company, supportWhatsapp] = await Promise.all([
+    getManagerCompany(auth.companyId),
+    getSupportWhatsappNumber(),
+  ]);
 
   return (
     <div className="flex min-h-dvh flex-col bg-canvas">
@@ -38,7 +43,10 @@ export default async function CompanyLayout({ children }: { children: ReactNode 
             </Link>
             <CompanyNav />
           </div>
-          <PersonaBar name={company.name} roleLabel="Gestionnaire" />
+          <div className="flex items-center gap-2">
+            <ContactSupportLink phone={supportWhatsapp} context={`gestionnaire de ${company.name}.`} />
+            <PersonaBar name={company.name} roleLabel="Gestionnaire" />
+          </div>
         </div>
       </header>
       <div className="flex-1">{children}</div>

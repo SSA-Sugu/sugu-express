@@ -37,6 +37,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createServiceClient } from "@/lib/supabase/service-client";
 import { suguCommerce } from "@/lib/sugu/integrations/adapter";
+import { buildCodPaymentUrl } from "./cod-link";
 import { requireEmployee } from "./guard";
 import { EMPLOYEE_DEMO_FALLBACK } from "./mock";
 import {
@@ -250,12 +251,11 @@ export async function submitDeliveryOtp(deliveryId: string, code: string): Promi
       merchant_id?: string;
     } | null | undefined;
     const orderRef = orderRow?.biolink_order_id ?? delivery.id;
+    const isCodPaidOnline = orderRow?.payment_status === "cash_on_delivery_paid_online";
     const isCod =
-      orderRow?.payment_method === "cash_on_delivery" &&
-      orderRow?.payment_status === "cash_on_delivery";
-    const isCodPaidOnline =
-      orderRow?.payment_method === "ligdicash" &&
-      orderRow?.payment_status === "cash_on_delivery_paid_online";
+      !isCodPaidOnline &&
+      (orderRow?.payment_method === "cash_on_delivery" ||
+        orderRow?.payment_status === "cash_on_delivery");
 
     const verification = await suguCommerce.verifyDeliveryOtp(orderRef, trimmedCode);
     const attempts = (delivery.otp_attempts ?? 0) + 1;
@@ -272,7 +272,7 @@ export async function submitDeliveryOtp(deliveryId: string, code: string): Promi
          */
         const productTotal = Number(orderRow?.product_total ?? 0);
 
-        const { error: updateError } = await admin
+        const { data: confirmedCod, error: updateError } = await admin
           .from("deliveries")
           .update({
             otp_verified_at: nowIso,
@@ -285,8 +285,13 @@ export async function submitDeliveryOtp(deliveryId: string, code: string): Promi
             status: "delivered",
           })
           .eq("id", deliveryId)
-          .eq("delivery_employee_id", auth.employeeId);
+          .eq("delivery_employee_id", auth.employeeId)
+          .eq("status", "assigned")
+          .select("id");
         if (updateError) return { ok: false, error: "Confirmation impossible." };
+        if (!confirmedCod?.length) {
+          return { ok: false, error: "Cette mission a déjà été confirmée par une autre tentative." };
+        }
 
         // Traçabilité dédiée du règlement d'espèces pour le marchand
         if (orderRow?.id && orderRow?.merchant_id) {
@@ -301,7 +306,11 @@ export async function submitDeliveryOtp(deliveryId: string, code: string): Promi
           });
         }
       } else if (isCodPaidOnline) {
-        const { error: updateError } = await admin
+        /* CAS 1 bis : COD dont les produits ont été réglés par le lien.
+         * Aucun fond en séquestre, aucune remise d'espèces produit : la
+         * livraison se clôture normalement après l'OTP.
+         */
+        const { data: confirmedReleased, error: updateError } = await admin
           .from("deliveries")
           .update({
             otp_verified_at: nowIso,
@@ -312,8 +321,13 @@ export async function submitDeliveryOtp(deliveryId: string, code: string): Promi
             status: "delivered",
           })
           .eq("id", deliveryId)
-          .eq("delivery_employee_id", auth.employeeId);
+          .eq("delivery_employee_id", auth.employeeId)
+          .eq("status", "assigned")
+          .select("id");
         if (updateError) return { ok: false, error: "Confirmation impossible." };
+        if (!confirmedReleased?.length) {
+          return { ok: false, error: "Cette mission a déjà été confirmée par une autre tentative." };
+        }
       } else {
         /* CAS 2 : PAIEMENT EN LIGNE (Fonds en séquestre)
          * Le déblocage du paiement produit détenu par Sugu (BR-10) DOIT être
@@ -329,7 +343,7 @@ export async function submitDeliveryOtp(deliveryId: string, code: string): Promi
           };
         }
 
-        const { error: updateError } = await admin
+        const { data: confirmedReleased, error: updateError } = await admin
           .from("deliveries")
           .update({
             otp_verified_at: nowIso,
@@ -340,8 +354,13 @@ export async function submitDeliveryOtp(deliveryId: string, code: string): Promi
             status: "delivered",
           })
           .eq("id", deliveryId)
-          .eq("delivery_employee_id", auth.employeeId);
+          .eq("delivery_employee_id", auth.employeeId)
+          .eq("status", "assigned")
+          .select("id");
         if (updateError) return { ok: false, error: "Confirmation impossible." };
+        if (!confirmedReleased?.length) {
+          return { ok: false, error: "Cette mission a déjà été confirmée par une autre tentative." };
+        }
       }
 
       // Le coursier redevient disponible pour un nouvel envoi.
@@ -582,9 +601,16 @@ export async function openMissionChat(deliveryId: string): Promise<void> {
 }
 
 /* ─────────────────────────────────────────────────────────────
-   Paiement à la livraison (COD) : remise des espèces au marchand
+   Paiement à la livraison (COD) : lien de paiement des produits
    ───────────────────────────────────────────────────────────── */
 
+/**
+ * (Re)demande le lien de paiement COD d'une mission. Le lien est normalement
+ * déjà remis avec la mission (`Mission.codPaymentUrl`) dès qu'elle est
+ * attribuée ; cette action sert de repli quand il n'a pas pu être construit
+ * (configuration Biolink absente) ou pour le rafraîchir. Mêmes règles que
+ * l'affichage (cod-link.ts) : mission du coursier, COD non encore réglée.
+ */
 export async function getCodPaymentLink(
   deliveryId: string
 ): Promise<{ ok: true; url: string } | { ok: false; error: string }> {
@@ -592,67 +618,54 @@ export async function getCodPaymentLink(
   if (!auth.ok) return { ok: false, error: "forbidden" };
   if (!deliveryId) return { ok: false, error: "Mission introuvable." };
 
-  const configuredUrl = process.env.BIOLINK_APP_URL;
-  if (!configuredUrl) {
-    console.error("[getCodPaymentLink] BIOLINK_APP_URL is not configured");
-    return { ok: false, error: "Le lien de paiement est momentanément indisponible." };
-  }
-
-  let baseUrl: URL;
   try {
-    baseUrl = new URL(configuredUrl);
-  } catch {
-    console.error("[getCodPaymentLink] BIOLINK_APP_URL is invalid");
-    return { ok: false, error: "Le lien de paiement est momentanément indisponible." };
-  }
-  if (
-    baseUrl.protocol !== "https:" &&
-    !(process.env.NODE_ENV !== "production" && baseUrl.protocol === "http:")
-  ) {
-    console.error("[getCodPaymentLink] BIOLINK_APP_URL must use HTTPS in production");
-    return { ok: false, error: "Le lien de paiement est momentanément indisponible." };
-  }
+    const admin = createServiceClient();
+    const { data: delivery, error } = await admin
+      .from("deliveries")
+      .select(          "id, status, order:orders(id, biolink_order_id, payment_method, payment_status, payment_reference)"
+      )
+      .eq("id", deliveryId)
+      .eq("delivery_employee_id", auth.employeeId)
+      .maybeSingle();
+    if (error) return { ok: false, error: "Lecture impossible." };
+    if (!delivery || !["assigned", "delivered"].includes(delivery.status)) {
+      return { ok: false, error: "Mission introuvable ou terminée." };
+    }
+    const order = Array.isArray(delivery.order) ? delivery.order[0] : delivery.order;
+    const orderRow = order as {
+      biolink_order_id?: string | null;
+      payment_method?: string | null;
+      payment_status?: string | null;
+      payment_reference?: string | null;
+    } | null | undefined;
+    const isCod =
+      orderRow?.payment_method === "cash_on_delivery" ||
+      orderRow?.payment_status === "cash_on_delivery" ||
+      orderRow?.payment_status === "cash_on_delivery_paid_online";
+    if (!isCod) {
+      return { ok: false, error: "Cette commande n'est pas un paiement à la livraison." };
+    }
+    if (orderRow?.payment_reference) {
+      return { ok: false, error: "Cette commande n'attend plus de paiement par lien." };
+    }
 
-  const admin = createServiceClient();
-  const { data: delivery, error } = await admin
-    .from("deliveries")
-    .select(
-      "id, status, order:orders(id, biolink_order_id, payment_method, payment_status, payment_reference)"
-    )
-    .eq("id", deliveryId)
-    .eq("delivery_employee_id", auth.employeeId)
-    .maybeSingle();
-
-  if (error) {
-    console.error("[getCodPaymentLink] delivery lookup failed:", {
-      deliveryId,
-      code: error.code,
+    const url = buildCodPaymentUrl(orderRow?.biolink_order_id, {
+      baseUrl: process.env.BIOLINK_APP_URL,
+      production: process.env.NODE_ENV === "production",
     });
-    return { ok: false, error: "Impossible de préparer le lien de paiement." };
+    if (!url) {
+      console.error("[getCodPaymentLink] BIOLINK_APP_URL manquante ou invalide (HTTPS requis en production)");
+      return { ok: false, error: "Le lien de paiement est momentanément indisponible." };
+    }
+    return { ok: true, url };
+  } catch {
+    return { ok: false, error: "Le lien de paiement est momentanément indisponible." };
   }
-  if (!delivery || !["assigned", "delivered"].includes(delivery.status)) {
-    return { ok: false, error: "Mission introuvable ou terminée." };
-  }
-
-  const order = Array.isArray(delivery.order) ? delivery.order[0] : delivery.order;
-  const orderRow = order as {
-    biolink_order_id?: string;
-    payment_method?: string;
-    payment_status?: string;
-    payment_reference?: string | null;
-  } | null | undefined;
-  if (
-    !orderRow?.biolink_order_id ||
-    orderRow.payment_method !== "cash_on_delivery" ||
-    orderRow.payment_status !== "cash_on_delivery" ||
-    orderRow.payment_reference
-  ) {
-    return { ok: false, error: "Cette commande n'attend plus de paiement par lien." };
-  }
-
-  const url = new URL(`/cod-pay/${orderRow.biolink_order_id}`, baseUrl);
-  return { ok: true, url: url.toString() };
 }
+
+/* ─────────────────────────────────────────────────────────────
+   Paiement à la livraison (COD) : remise des espèces au marchand
+   ───────────────────────────────────────────────────────────── */
 
 /**
  * Enregistre la remise physique des espèces produits au marchand par le coursier.
@@ -674,27 +687,9 @@ export async function remitMerchantCash(deliveryId: string): Promise<ActionResul
       .eq("delivery_employee_id", auth.employeeId)
       .maybeSingle();
 
-    if (error) {
-      console.error("[remitMerchantCash] delivery lookup failed:", {
-        deliveryId,
-        code: error.code,
-      });
-      return { ok: false, error: "Impossible de vérifier cette mission." };
-    }
-    if (!delivery) {
+    if (error || !delivery) {
+      if (EMPLOYEE_DEMO_FALLBACK) return { ok: true };
       return { ok: false, error: "Mission introuvable." };
-    }
-
-    const order = Array.isArray(delivery.order) ? delivery.order[0] : delivery.order;
-    const orderRow = order as {
-      payment_method?: string;
-      payment_status?: string;
-    } | null | undefined;
-    if (
-      orderRow?.payment_method !== "cash_on_delivery" ||
-      orderRow.payment_status !== "cash_on_delivery"
-    ) {
-      return { ok: false, error: "Les produits sont déjà réglés en ligne." };
     }
 
     if (delivery.status !== "delivered") {
@@ -703,6 +698,21 @@ export async function remitMerchantCash(deliveryId: string): Promise<ActionResul
     if (delivery.merchant_cash_remitted_at) {
       return { ok: true }; // Idempotent
     }
+
+    // Un lien déjà payé clôture les produits : aucune remise d'espèces ne doit
+    // être enregistrée en plus (BR-24, un seul paiement).
+    const orderRow = Array.isArray(delivery.order) ? delivery.order[0] : delivery.order;
+    const paidByLink =
+      orderRow?.payment_status === "cash_on_delivery_paid_online" ||
+      (Boolean(orderRow?.payment_reference) &&
+        !orderRow!.payment_reference!.startsWith("CASH-REMITTED-"));
+    if (paidByLink) {
+      return {
+        ok: false,
+        error: "Les produits ont déjà été réglés par lien. Aucune remise d'espèces n'est attendue.",
+      };
+    }
+
     if (!delivery.merchant_cash_collected) {
       return { ok: false, error: "Les espèces n'ont pas encore été encaissées auprès du client." };
     }
@@ -722,13 +732,21 @@ export async function remitMerchantCash(deliveryId: string): Promise<ActionResul
       return { ok: false, error: "Impossible d'enregistrer la remise des espèces." };
     }
 
+    // Mettre à jour la table d'audit merchant_cash_settlements
+    await admin
+      .from("merchant_cash_settlements")
+      .update({
+        status: "remitted",
+        remitted_at: nowIso,
+      })
+      .eq("delivery_id", deliveryId)
+      .eq("status", "pending_remittance");
+
     revalidateEmployee();
     return { ok: true };
-  } catch (error) {
-    console.error("[remitMerchantCash] failed:", {
-      deliveryId,
-      message: error instanceof Error ? error.message : String(error),
-    });
+  } catch {
+    if (EMPLOYEE_DEMO_FALLBACK) return { ok: true };
     return { ok: false, error: "Enregistrement de la remise impossible." };
   }
 }
+
