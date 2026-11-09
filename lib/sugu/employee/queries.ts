@@ -159,6 +159,7 @@ type RawOrder = {
   lng?: number | null;
   payment_method?: string | null;
   payment_status?: string | null;
+  payment_reference?: string | null;
   product_total?: number | null;
   delivery_cash?: number | null;
   merchant?: unknown;
@@ -179,12 +180,17 @@ function first<T>(value: unknown): T | null {
 }
 
 const DELIVERY_SELECT =
-  "id, status, computed_fee, distance_km, confirmed_at, delivered_at, route_to_pickup_at, picked_up_at, route_to_client_at, otp_verified_at, otp_attempts, otp_locked_until, payment_release_state, cash_collected, merchant_cash_amount, merchant_cash_collected, merchant_cash_remitted_at, returned_at, order:orders(id, recipient_name, recipient_phone, lat, lng, payment_method, payment_status, product_total, delivery_cash, merchant:merchants(id, name, contact, lat, lng))";
+  "id, status, computed_fee, distance_km, confirmed_at, delivered_at, route_to_pickup_at, picked_up_at, route_to_client_at, otp_verified_at, otp_attempts, otp_locked_until, payment_release_state, cash_collected, merchant_cash_amount, merchant_cash_collected, merchant_cash_remitted_at, returned_at, order:orders(id, recipient_name, recipient_phone, lat, lng, payment_method, payment_status, payment_reference, product_total, delivery_cash, merchant:merchants(id, name, contact, lat, lng))";
 
 function toMission(d: RawDelivery, openIncidentType: IncidentType | null): Mission {
   const order = first<RawOrder>(d.order);
   const merchant = first<RawMerchant>(order?.merchant);
-  const isCod = order?.payment_method === "cash_on_delivery" || order?.payment_status === "cash_on_delivery";
+  const isCod =
+    order?.payment_method === "cash_on_delivery" &&
+    order?.payment_status === "cash_on_delivery";
+  const isCodPaidOnline =
+    order?.payment_method === "ligdicash" &&
+    order?.payment_status === "cash_on_delivery_paid_online";
   const productTotal = Number(order?.product_total ?? 0);
   const merchantCashAmount = Number(d.merchant_cash_amount ?? productTotal);
 
@@ -225,6 +231,8 @@ function toMission(d: RawDelivery, openIncidentType: IncidentType | null): Missi
     merchantCashCollected: d.merchant_cash_collected ?? false,
     merchantCashRemittedAt: d.merchant_cash_remitted_at ?? null,
     isCod,
+    isCodPaidOnline,
+    codPaymentLinkAvailable: isCod && !order?.payment_reference,
     productTotal,
     returnedAt: d.returned_at ?? null,
   };

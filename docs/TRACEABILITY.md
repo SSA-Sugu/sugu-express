@@ -113,6 +113,24 @@ tests). Aucune écriture `app_biolink` dans l'app.
 | **Dispatch** | `dispatch#sweepPendingDispatch` (lecture `/company` et `/org`) | `requested` → première offre classée (D-03, fenêtre 2 min). Aucun candidat → `no_capacity`. |
 | Expiration | `dispatch#sweepExpiredOffersGlobal` (lecture `/company` et `/org`) | Offres dépassées → rang suivant, toutes sociétés confondues. |
 
+### Paiement COD par lien
+
+Configurer `BIOLINK_APP_URL` côté serveur Sugu Express avec l'URL HTTPS publique
+de l'application Biolink. Le lien du livreur ne s'affiche que pour sa mission
+COD non réglée ; le payin LigdiCash porte sur les produits uniquement. Les
+frais de livraison restent dus en espèces. Après confirmation, le miroir Express
+marque le règlement marchand `paid_online` avec la référence LigdiCash et ne
+crée plus de remise d'espèces marchand en double. Le même lien mène ensuite au
+suivi de la commande ; le suivi Biolink affiche la référence et re-vérifie le
+paiement côté serveur. Le dashboard coursier doit être actualisé pour refléter
+le statut confirmé.
+
+La référence relie le paiement à la commande, mais ne permet pas de distinguer si
+le client ou le coursier a initié le payin. Si le coursier règle en ligne avant
+la validation OTP, le système ne sait pas non plus prouver qu'il avait déjà
+encaissé les espèces produits : cette déclaration/réconciliation reste à ajouter
+si cette preuve est exigée pour l'exploitation.
+
 ## Outils de test
 
 | Commande | Effet |
