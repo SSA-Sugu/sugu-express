@@ -167,6 +167,10 @@ export interface Mission {
   isCod?: boolean;
   isCodPaidOnline?: boolean;
   codPaymentLinkAvailable?: boolean;
+  /** Lien déjà construit avec la mission, prêt à envoyer au client. */
+  codPaymentUrl?: string | null;
+  /** `on_route` dès l'attribution, `delivered` après le code client. */
+  codPaymentStage?: "on_route" | "delivered" | null;
   productTotal?: number;
   merchantCashAmount?: number;
   merchantCashCollected?: boolean;

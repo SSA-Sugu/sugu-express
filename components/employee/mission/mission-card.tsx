@@ -32,7 +32,11 @@ function AuditLine({ label, at }: { label: string; at: string | null }) {
 
 export default function MissionCard({ mission }: { mission: Mission }) {
   const closed = mission.step === "blocked" || mission.step === "returned" || mission.step === "delivered";
-  const totalCodToCollect = (mission.fee ?? 0) + (mission.productTotal ?? 0);
+  const productsSettled =
+    Boolean(mission.isCodPaidOnline) || Boolean(mission.merchantCashRemittedAt);
+  const totalCodToCollect =
+    (mission.fee ?? 0) +
+    (mission.isCod && !productsSettled ? (mission.productTotal ?? 0) : 0);
 
   return (
     <Card className="grid w-full min-w-0 gap-4 overflow-hidden p-5">
@@ -58,7 +62,9 @@ export default function MissionCard({ mission }: { mission: Mission }) {
               <span className="ml-1 text-caption font-normal text-ink-soft">à encaisser</span>
             </p>
             <p className="text-[11px] text-ink-soft">
-              dont {formatXof(mission.productTotal ?? 0)} pour le marchand
+              {productsSettled
+                ? "Produits déjà réglés"
+                : `dont ${formatXof(mission.productTotal ?? 0)} pour le marchand`}
             </p>
           </div>
         ) : mission.fee != null ? (
@@ -77,6 +83,8 @@ export default function MissionCard({ mission }: { mission: Mission }) {
           orderRef={mission.orderRef}
           recipientName={mission.recipientFirstName}
           recipientPhone={mission.recipientPhone}
+          initialUrl={mission.codPaymentUrl ?? null}
+          stage={mission.codPaymentStage ?? "on_route"}
         />
       ) : null}
 
