@@ -11,7 +11,8 @@
     "seed:manager": "node scripts/seed-manager.mjs",
     "seed:employee": "node scripts/seed-employee.mjs",
     "seed:order": "node scripts/seed-order.mjs",
-    "seed:support": "node scripts/seed-support.mjs"
+    "seed:support": "node scripts/seed-support.mjs",
+    "verify:cod": "node --experimental-strip-types scripts/verify-cod-courier-link.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.4",

@@ -23,6 +23,7 @@ import HelpSheet from "@/components/employee/help-sheet";
 import MissionSummaryRow from "@/components/employee/mission-summary-row";
 import { requireEmployee } from "@/lib/sugu/employee/guard";
 import { getProfileView } from "@/lib/sugu/employee/queries";
+import { getSupportWhatsappNumber } from "@/lib/sugu/support/queries";
 import { signOut } from "@/lib/auth/actions";
 import { vehicleLabel } from "@/lib/sugu/format";
 
@@ -41,6 +42,8 @@ export default async function ProfilPage() {
   if (!auth.ok) return null; // le layout rend déjà « Accès refusé »
 
   const { profile, stats, recent } = await getProfileView(auth.employeeId);
+  // Numéro WhatsApp Business unique du support (ne jette jamais).
+  const supportWhatsapp = await getSupportWhatsappNumber();
   // véhicule du parc : moto (Voiture supportée par le modèle mais non proposée)
 
   return (
@@ -131,7 +134,7 @@ export default async function ProfilPage() {
           </p>
         </Card>
         <div className="mt-3 grid gap-2.5">
-          <HelpSheet companyName={profile.companyName} />
+          <HelpSheet companyName={profile.companyName} supportWhatsapp={supportWhatsapp} />
           <form action={signOut}>
             <button
               type="submit"

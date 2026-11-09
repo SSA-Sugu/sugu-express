@@ -2,6 +2,8 @@
 
 > Source d'intention : `killer-saas/docs/prd.md` (PRD Sugu Express).
 > Ce document lie chaque exigence confirmée à son point d'implémentation.
+> Delta espace Support : `docs/PRD_SUPPORT_SPACE_DELTA.md` (W-10, FR-21 → FR-28, BR-17 → BR-22, D-12 → D-16).
+> Delta flux COD : `docs/PRD_COD_FLOW_DELTA.md` (W-05 variante, FR-13 révisée, FR-29 → FR-31, BR-10/11 révisées, BR-23 → BR-25, D-17 → D-20).
 > Convention de sécurité : toute écriture passe par une action serveur
 > service-role après son garde ; la RLS est la défense en profondeur.
 
@@ -26,20 +28,24 @@
 | `sugu_sync_delivery_order` (remplacée) | `006 §6.2` | Ajoute le GPS marchand (`profiles.location_lat/lng` → `merchants.lat/lng`) et les montants ci-dessus. Sans GPS marchand, le matching des deux extrémités (BR-04) rendait toute société inéligible. |
 | `intake_order()` + `trg_on_order_synced` | `006 §6.3` | **Admission** : commande livrable → mission `requested` (distance `haversine_km` + palier `delivery_fee_for`, paiement `held`, espèces non encaissées). Idempotent. |
 | Rattrapage + grants | `006 §6.4–5` | Backfill marchands/commandes déjà synchronisés ; `GRANT EXECUTE` ; `NOTIFY pgrst, 'reload schema';`. |
+| Espace Support : `support_admin`, sociétés créées par Sugu, litiges, WhatsApp unique, journal d'audit | `012_support_space.sql §1–7` | Additif : `persona_role` + `support_admin` ; contact gestionnaire / créateur / archivage société ; prise en charge + issue de litige ; `support_members` + `support_audit_log` ; RLS/grants support et `NOTIFY pgrst`. |
 
-## Workflows W-01 → W-09
+| Flux COD : `payment_reference` + `payment_status` miroir Biolink → Express | `013_cod_payment_reference.sql §1` | Additif : colonne `app_sugu.orders.payment_reference`, synchronisation alignée sur Sugu 042 + référence et statut en ligne, backfill. Le lien disparaît dès qu'un paiement (lien ou espèces) est référencé. |
+
+## Workflows W-01 → W-10
 
 | ID | Implémentation |
 |---|---|
-| W-01 Approbation société | `support/actions#setCompanyStatus` ; `app/org` ; `dispatch#rankCompanies` (filtre `approved`). |
+| W-01 Société créée et approuvée par Sugu | `support/actions#createCompany` (société + compte gestionnaire + zone Ouaga/Saaba, identifiants remis une fois) ; `setCompanyStatus` ; `app/org/companies` ; `dispatch#rankCompanies` (filtre `approved`). |
 | W-02 Tarif/éligibilité | `rules#priceRequest` ; miroirs SQL 005 §1.4 ; admission `006 §6.3` (`intake_order` chiffre la mission dès la commande payée) ; `computeFee` déprécié (plus de devis par société). |
 | W-03 Dispatch 2 min | `dispatch#rankCompanies/#offerToNextCompany/#sweepPendingDispatch/#sweepExpiredOffersGlobal` ; `requested → offre` puis expiration paresseuse en lecture des surfaces de pilotage (`/company`, `/org`). |
 | W-04 Attribution | `manager/actions#acceptRequest/#assignCourier/#reassignCourier/#returnRequestToSugu` ; `demands-list`. |
-| W-05 OTP + libération | `employee/actions#submitDeliveryOtp` (+ contrats §10) ; `otp-sheet`. |
+| W-05 OTP + libération | `employee/actions#submitDeliveryOtp` (+ contrats §10) ; `otp-sheet`. COD : `codLinkStage` / `buildCodPaymentUrl` + `getCodPaymentLink` remettent le lien de paiement des produits avec la mission (attribuée → livrée), `CodPaymentLinkButton` (WhatsApp / SMS / copie / paiement marchand) ; la clôture reste l'OTP. |
 | W-06 Incident/retour/Support | `reportIssue` typé ; `support#resolveOtpIncident/#confirmMerchantReturnReceived` ; `app/org`. |
 | W-07 Rapprochement | `recordReconciliation` (motif d'écart obligatoire) ; `app/company/reconciliations`. |
 | W-08 Facture 100 FCFA | Trigger `trg_on_delivery_delivered` (001) : `monthly_invoice_total` ; manuel en V1 (D-08). |
 | W-09 Messages scopés | `sendEmployeeMessage` (lecture seule terminale) ; `thread-view` figé. |
+| W-10 Console Support / litiges | `app/org` (file + historique) ; `support/actions#claimIncident` / `#unclaimIncident` / `#addIncidentNote` / `#resolveIncident` / `#resolveOtpIncident` / `#confirmMerchantReturnReceived` ; chronologie `support_audit_log`. |
 
 ## Exigences FR-01 → FR-20
 
@@ -56,7 +62,7 @@
 | FR-10 4 onglets PWA | Missions/Clients/Messages/Profil + `tab-bar`. |
 | FR-11 Séquence jalons | `advanceMission` (ordre serveur, idempotent) ; `delivered` exclu (OTP obligatoire). |
 | FR-12 OTP → libération | `submitDeliveryOtp` → `verifyDeliveryOtp` → `released` + `releaseProductPayment` (BR-10). |
-| FR-13 Espèces du coursier | `cash_collected` + ligne `cash_reconciliations` à la livraison OTP-validée. |
+| FR-13 Espèces du coursier | `cash_collected` + ligne `cash_reconciliations` à la livraison OTP-validée. **Révisée COD** : le coursier encaisse toujours les frais ; il peut aussi recevoir le prix des produits, qui doit atteindre le marchand par le lien ou une remise d'espèces enregistrée (`merchant_cash_remitted_at`). |
 | FR-14 Rapprochement | `recordReconciliation` + page dédiée ; motif requis en cas d'écart. |
 | FR-15 Incidents typés | `INCIDENT_TYPE_LABELS`, `reportIssue(type)`, retour `returned` + `confirmMerchantReturn` ; file Support. |
 | FR-16 Notation | `delivery_ratings` + contrat `submitRating` ; moyenne en Profil et colonne stats. |
@@ -64,6 +70,14 @@
 | FR-18 Dashboard | `app/company` : équipe, demandes, incidents/retours, clients, stats, rapprochement. |
 | FR-19 Profil coursier | `app/employee/profil` : stats + note + historique + véhicule/aide. |
 | FR-20 Facture 100 FCFA | Trigger 001 (`platform_fee_per_delivery`) ; agrégats stats. |
+
+## Exigences COD FR-29 → FR-31
+
+| ID | Implémentation |
+|---|---|
+| FR-29 Lien remis avec la mission | `codLinkStage` (pur) : visible de `assigned` / `to_pickup` / `picked_up` / `to_client` à `delivered`, absent avant affectation, sur commande non COD, et dès qu'une `payment_reference` existe ; `getCodPaymentLink` en repli si `BIOLINK_APP_URL` manquait. |
+| FR-30 Envoyer / payer avec le lien | `CodPaymentLinkButton` : WhatsApp (`wa.me`), SMS, copie ; après livraison, « Payer le marchand avec ce lien ». |
+| FR-31 Clôture par OTP | Inchangé : `submitDeliveryOtp` refuse la livraison sans code client valide, quel que soit l'état du paiement. |
 
 ## Règles BR-01 → BR-16
 
@@ -78,8 +92,8 @@
 | BR-07 Réaffectation pré-retrait | `reassignCourier` (bloqué après `picked_up_at`) ; `returnRequestToSugu` sans remplaçant. |
 | BR-08 Blocage post-retrait | Assign/réaffectation refusés après `picked_up_at` ; flux incident/Support. |
 | BR-09 OTP après retrait | Exige `route_to_client_at` ; anti-abus 3 essais / cooldown 30 s / verrou 15 min. |
-| BR-10 Libération OTP/Support | `releaseProductPayment` sur OTP valide ET sur décision Support `release` seulement. |
-| BR-11 Espèces = frais uniquement | Affichage « à encaisser » = `computed_fee` ; aucun encaissement produit. |
+| BR-10 Libération OTP/Support | `releaseProductPayment` sur OTP valide ET sur décision Support `release` seulement. **COD** : rien n'est détenu ; le marchand est réglé par le lien ou une remise enregistrée, et l'OTP clôt toujours la livraison. |
+| BR-11 Espèces = frais uniquement (online) | **Hors COD**, affichage « à encaisser » = `computed_fee` ; aucun encaissement produit. **COD** : frais en espèces + produits par lien ou espèces tracées ; jamais les deux pour les mêmes produits (BR-24). |
 | BR-12 Retour + confirmation | `status='returned'` + `returned_at` ; `confirmMerchantReturn` ; `confirmMerchantReturnReceived` (Support). |
 | BR-13 Support OTP, pas de reset | Escalade `otp_pending_support` ; libération uniquement via `resolveOtpIncident`. |
 | BR-14 Espèces internes | `cash_reconciliations` par société ; Sugu Express = registre, pas dépositaire. |
@@ -113,6 +127,16 @@ tests). Aucune écriture `app_biolink` dans l'app.
 | **Dispatch** | `dispatch#sweepPendingDispatch` (lecture `/company` et `/org`) | `requested` → première offre classée (D-03, fenêtre 2 min). Aucun candidat → `no_capacity`. |
 | Expiration | `dispatch#sweepExpiredOffersGlobal` (lecture `/company` et `/org`) | Offres dépassées → rang suivant, toutes sociétés confondues. |
 
+## Lien de paiement COD (Biolink)
+
+| Élément | Détail |
+|---|---|
+| Page de paiement | Biolink `/cod-pay/<order>` (implémentée dans `Sugu/`) ; LigdiCash avec redirection paie les produits, jamais les frais. |
+| Configuration serveur | `BIOLINK_APP_URL` (URL publique HTTPS de Biolink). Absente/invalide → aucun lien approximatif : la carte propose « Obtenir le lien de paiement » (`getCodPaymentLink`). |
+| Données | `app_sugu.orders.payment_reference` (migration 013) reçoit la référence LigdiCash ou `CASH-REMITTED-…` ; `payment_status` (Biolink 060) distingue le règlement en ligne (`cash_on_delivery_paid_online`) de l'espèce. Le lien est masqué dès qu'elle est posée. |
+| Sécurité | Lecture/écriture bornées à `delivery_employee_id` ; URL construite uniquement depuis un UUID de commande et une base HTTPS en production. |
+| Vérification | `npm run verify:cod` (règles de visibilité + construction d'URL). |
+
 ## Outils de test
 
 | Commande | Effet |
@@ -135,3 +159,46 @@ tests). Aucune écriture `app_biolink` dans l'app.
 | Parc | Moto (`moto`) uniquement affichée ; voiture (`car`) représentable par le modèle (optionnelle, non proposée dans l'interface). Le vélo n'est pas supporté. |
 | Source unique | `VEHICLE_LABELS` + coercition `toVehicleType` dans `lib/sugu/format.ts` — toute valeur inconnue (y compris un ancien `velo` ou un `null` de base non migrée) retombe sur « Moto ». |
 | Base | Migration 007 : `vehicle_type` migré `velo` → `moto`, CHECK resserré à `('moto','car')`. |
+
+## Espace Support — rôles (delta PRD §7)
+
+| Rôle | Accès |
+|---|---|
+| Dev principal (`support`, `org`) | Sociétés, équipe support, réglages et journal, en plus des litiges. `requireSupportOwner` + capacités `manage_companies`, `manage_support_team`, `manage_support_settings`, `view_audit_log`. |
+| Admin support (`support_admin`) | Litiges et historique uniquement (`view_disputes`, `resolve_incident`, `release_block_payment`, `confirm_return`). Pages sociétés / équipe / journal : `OwnerOnlyNotice` ; actions refusées côté serveur. |
+| Gestionnaire (`company`) / coursier (`employee`) | Inchangés ; le numéro WhatsApp support est affiché si configuré (en-tête gestionnaire, fiche d'aide coursier). |
+
+## Exigences Support FR-21 → FR-28, règles BR-17 → BR-22
+
+| ID | Implémentation |
+|---|---|
+| FR-21 Création société + gestionnaire | `support/actions#createCompany` : société, compte `accounts` (rôle `company`), zone par défaut Ouagadougou + Saaba, mot de passe temporaire renvoyé une seule fois (`CredentialsCard` / WhatsApp pré-rempli). |
+| FR-22 Modifier / reset / supprimer-archiver | `updateCompany`, `resetCompanyPassword`, `deleteCompany` (suppression si aucune livraison ni offre ; sinon archivage + bannissement des comptes), `restoreCompany` (retour `pending`). |
+| FR-23 Admins support | `addSupportAdmin`, `setSupportAdminActive`, `removeSupportAdmin`, `resetSupportAdminPassword` ; page `/org/team` (dev principal) ; `support_members.active` vérifié à chaque requête. |
+| FR-24 Tous les litiges + historique | `getSupportQueue` (aucun filtre par rôle) ; `DisputesBoard` : à traiter / historique, filtres à décider / non pris en charge / mes dossiers, recherche. |
+| FR-25 Prise en charge, notes, résolution motivée | `claimIncident` / `unclaimIncident` (reprise réservée au dev principal), `addIncidentNote`, `resolveIncident` (motif obligatoire, issue `resolved` / `no_action` / `founded`). |
+| FR-26 WhatsApp pré-rempli | `lib/sugu/support/whatsapp.ts` (`wa.me`, message modifiable) + `WhatsAppLink` dans la carte litige et les identifiants. |
+| FR-27 Numéro WhatsApp unique | `platform_settings.support_whatsapp_number` ; `updateSupportWhatsapp` ; affiché sur `/login`, l'en-tête `/company` et la fiche d'aide `/employee/profil`. Absent → aucun lien. |
+| FR-28 Journal d'audit | `support_audit_log` + `logAudit` (acteur, rôle, objet, motif, horodatage) ; page `/org/activity` réservée au dev principal ; `actor_name` conservé après suppression d'un admin. |
+| BR-17 Aucune inscription | `/login` et `LoginForm` indiquent l'accès sur invitation ; seuls `createCompany` et `addSupportAdmin` créent des comptes (le gestionnaire crée ses coursiers). |
+| BR-18 Sociétés réservées au dev principal | `requireSupportOwner` + `manage_companies` / `verify_suspend_company` ; un admin reçoit `forbidden` côté serveur. |
+| BR-19 Admins limités aux litiges | `requireSupportOwner` sur `/org/companies`, `/org/team`, `/org/activity` ; `OwnerOnlyNotice` n'est qu'un écran, le refus est serveur. |
+| BR-20 Archiver une société avec historique | `deleteCompany` : livraisons vivantes refusées ; 0 livraison + 0 offre → suppression définitive ; sinon `archived_at` + statut `suspended` + comptes bannis. |
+| BR-21 Mots de passe temporaires | `generateTemporaryPassword` (crypto) ; jamais stocké ; affichage unique ; un mot de passe perdu est réinitialisé (nouvelle valeur), jamais retrouvé. |
+| BR-22 Numéro unique | Même implémentation que FR-27 ; numéro vide → `null` et aucun lien affiché. |
+
+## Règles COD BR-23 → BR-25
+
+| ID | Implémentation |
+|---|---|
+| BR-23 Lien = produits seulement | `/cod-pay/<order>` ne couvre que les produits ; les frais restent affichés « à encaisser » (`computed_fee`) et ne passent jamais par le lien. |
+| BR-24 Pas de double paiement | `codLinkStage` masque le lien dès qu'une `payment_reference` existe (paiement en ligne ou `CASH-REMITTED-…`) ; l'UI avertit de ne pas envoyer le lien à un client ayant payé en espèces. Aucune détection automatique (D-18). |
+| BR-25 Coursier paie le marchand | Le coursier peut payer le marchand avec le lien après avoir encaissé les espèces : il conserve les espèces en remboursement. Pas de portefeuille ni de registre coursier en V1. |
+
+## Décisions Support D-12 → D-16
+
+D-12 sociétés créées par le dev principal · D-13 les admins support peuvent libérer / bloquer un paiement (retrait = une ligne de `MATRIX.release_block_payment`) · D-14 suppression dure sans historique, archivage sinon · D-15 liens `wa.me`, pas de WhatsApp Cloud API · D-16 mot de passe temporaire affiché une fois, pas de changement forcé.
+
+## Décisions COD D-17 → D-20
+
+D-17 lien remis dès l'attribution, avec les coordonnées client (décision utilisateur) · D-18 double paiement espèces + lien : avertissement, pas de détection · D-19 le coursier paie le marchand avec ses propres moyens, remboursé par les espèces encaissées · D-20 aucune preuve d'encaissement des espèces avant paiement par lien (différé).

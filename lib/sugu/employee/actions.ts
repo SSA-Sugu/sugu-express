@@ -37,6 +37,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createServiceClient } from "@/lib/supabase/service-client";
 import { suguCommerce } from "@/lib/sugu/integrations/adapter";
+import { buildCodPaymentUrl } from "./cod-link";
 import { requireEmployee } from "./guard";
 import { EMPLOYEE_DEMO_FALLBACK } from "./mock";
 import {
@@ -563,6 +564,69 @@ export async function openMissionChat(deliveryId: string): Promise<void> {
 }
 
 /* ─────────────────────────────────────────────────────────────
+   Paiement à la livraison (COD) : lien de paiement des produits
+   ───────────────────────────────────────────────────────────── */
+
+/**
+ * (Re)demande le lien de paiement COD d'une mission. Le lien est normalement
+ * déjà remis avec la mission (`Mission.codPaymentUrl`) dès qu'elle est
+ * attribuée ; cette action sert de repli quand il n'a pas pu être construit
+ * (configuration Biolink absente) ou pour le rafraîchir. Mêmes règles que
+ * l'affichage (cod-link.ts) : mission du coursier, COD non encore réglée.
+ */
+export async function getCodPaymentLink(
+  deliveryId: string
+): Promise<{ ok: true; url: string } | { ok: false; error: string }> {
+  const auth = await requireEmployee();
+  if (!auth.ok) return { ok: false, error: "forbidden" };
+  if (!deliveryId) return { ok: false, error: "Mission introuvable." };
+
+  try {
+    const admin = createServiceClient();
+    const { data: delivery, error } = await admin
+      .from("deliveries")
+      .select(          "id, status, order:orders(id, biolink_order_id, payment_method, payment_status, payment_reference)"
+      )
+      .eq("id", deliveryId)
+      .eq("delivery_employee_id", auth.employeeId)
+      .maybeSingle();
+    if (error) return { ok: false, error: "Lecture impossible." };
+    if (!delivery || !["assigned", "delivered"].includes(delivery.status)) {
+      return { ok: false, error: "Mission introuvable ou terminée." };
+    }
+    const order = Array.isArray(delivery.order) ? delivery.order[0] : delivery.order;
+    const orderRow = order as {
+      biolink_order_id?: string | null;
+      payment_method?: string | null;
+      payment_status?: string | null;
+      payment_reference?: string | null;
+    } | null | undefined;
+    const isCod =
+      orderRow?.payment_method === "cash_on_delivery" ||
+      orderRow?.payment_status === "cash_on_delivery" ||
+      orderRow?.payment_status === "cash_on_delivery_paid_online";
+    if (!isCod) {
+      return { ok: false, error: "Cette commande n'est pas un paiement à la livraison." };
+    }
+    if (orderRow?.payment_reference) {
+      return { ok: false, error: "Cette commande n'attend plus de paiement par lien." };
+    }
+
+    const url = buildCodPaymentUrl(orderRow?.biolink_order_id, {
+      baseUrl: process.env.BIOLINK_APP_URL,
+      production: process.env.NODE_ENV === "production",
+    });
+    if (!url) {
+      console.error("[getCodPaymentLink] BIOLINK_APP_URL manquante ou invalide (HTTPS requis en production)");
+      return { ok: false, error: "Le lien de paiement est momentanément indisponible." };
+    }
+    return { ok: true, url };
+  } catch {
+    return { ok: false, error: "Le lien de paiement est momentanément indisponible." };
+  }
+}
+
+/* ─────────────────────────────────────────────────────────────
    Paiement à la livraison (COD) : remise des espèces au marchand
    ───────────────────────────────────────────────────────────── */
 
@@ -580,7 +644,7 @@ export async function remitMerchantCash(deliveryId: string): Promise<ActionResul
     const { data: delivery, error } = await admin
       .from("deliveries")
       .select(
-        "id, status, merchant_cash_collected, merchant_cash_remitted_at, merchant_cash_amount, order:orders(id, biolink_order_id, payment_method, payment_status, merchant_id)"
+        "id, status, merchant_cash_collected, merchant_cash_remitted_at, merchant_cash_amount, order:orders(id, biolink_order_id, payment_method, payment_status, payment_reference, merchant_id)"
       )
       .eq("id", deliveryId)
       .eq("delivery_employee_id", auth.employeeId)
@@ -597,6 +661,21 @@ export async function remitMerchantCash(deliveryId: string): Promise<ActionResul
     if (delivery.merchant_cash_remitted_at) {
       return { ok: true }; // Idempotent
     }
+
+    // Un lien déjà payé clôture les produits : aucune remise d'espèces ne doit
+    // être enregistrée en plus (BR-24, un seul paiement).
+    const orderRow = Array.isArray(delivery.order) ? delivery.order[0] : delivery.order;
+    const paidByLink =
+      orderRow?.payment_status === "cash_on_delivery_paid_online" ||
+      (Boolean(orderRow?.payment_reference) &&
+        !orderRow!.payment_reference!.startsWith("CASH-REMITTED-"));
+    if (paidByLink) {
+      return {
+        ok: false,
+        error: "Les produits ont déjà été réglés par lien. Aucune remise d'espèces n'est attendue.",
+      };
+    }
+
     if (!delivery.merchant_cash_collected) {
       return { ok: false, error: "Les espèces n'ont pas encore été encaissées auprès du client." };
     }

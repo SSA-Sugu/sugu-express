@@ -16,6 +16,7 @@ import CheckpointButton from "./checkpoint-button";
 import ChatShortcut from "./chat-shortcut";
 import ClientMessagePicker from "./client-message-picker";
 import IssueSheet from "./issue-sheet";
+import CodPaymentLinkButton from "./cod-payment-link-button";
 import MerchantRemittanceButton from "./merchant-remittance-button";
 
 /** Ligne d'horodatage validé (audit des jalons, affichée sous la carte). */
@@ -31,7 +32,10 @@ function AuditLine({ label, at }: { label: string; at: string | null }) {
 
 export default function MissionCard({ mission }: { mission: Mission }) {
   const closed = mission.step === "blocked" || mission.step === "returned" || mission.step === "delivered";
-  const totalCodToCollect = (mission.fee ?? 0) + (mission.productTotal ?? 0);
+  const productsSettled =
+    Boolean(mission.isCodPaidOnline) || Boolean(mission.merchantCashRemittedAt);
+  const totalCodToCollect =
+    (mission.fee ?? 0) + (productsSettled ? 0 : (mission.productTotal ?? 0));
 
   return (
     <Card className="grid w-full min-w-0 gap-4 overflow-hidden p-5">
@@ -57,7 +61,9 @@ export default function MissionCard({ mission }: { mission: Mission }) {
               <span className="ml-1 text-caption font-normal text-ink-soft">à encaisser</span>
             </p>
             <p className="text-[11px] text-ink-soft">
-              dont {formatXof(mission.productTotal ?? 0)} pour le marchand
+              {productsSettled
+                ? "Produits déjà réglés"
+                : `dont ${formatXof(mission.productTotal ?? 0)} pour le marchand`}
             </p>
           </div>
         ) : mission.fee != null ? (
@@ -68,8 +74,28 @@ export default function MissionCard({ mission }: { mission: Mission }) {
         ) : null}
       </div>
 
+      {/* Le lien de paiement des produits arrive avec la mission dès qu'elle
+          est attribuée, jusqu'au règlement (cod-link.ts). */}
+      {mission.isCod && mission.codPaymentLinkAvailable ? (
+        <CodPaymentLinkButton
+          deliveryId={mission.id}
+          orderRef={mission.orderRef}
+          recipientName={mission.recipientFirstName}
+          recipientPhone={mission.recipientPhone}
+          initialUrl={mission.codPaymentUrl ?? null}
+          stage={mission.codPaymentStage ?? "on_route"}
+        />
+      ) : null}
+
+      {mission.isCod && mission.isCodPaidOnline && !mission.merchantCashRemittedAt ? (
+        <p className="flex items-center gap-2 rounded-2xl bg-leaf-soft/50 px-3.5 py-2.5 text-caption font-semibold text-leaf-deep">
+          <CheckCircle2 className="size-4 shrink-0 text-primary" />
+          Produits réglés par lien — aucune remise d&apos;espèces au marchand.
+        </p>
+      ) : null}
+
       {/* Parcours COD : remise des espèces au marchand après livraison */}
-      {mission.isCod && mission.step === "delivered" && !mission.merchantCashRemittedAt ? (
+      {mission.isCod && mission.step === "delivered" && !productsSettled ? (
         <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-4">
           <div className="flex items-start gap-2.5">
             <Banknote className="mt-0.5 size-5 shrink-0 text-amber-800" />
@@ -78,8 +104,9 @@ export default function MissionCard({ mission }: { mission: Mission }) {
                 Espèces à remettre au marchand : {formatXof(mission.merchantCashAmount || mission.productTotal || 0)}
               </h4>
               <p className="mt-1 text-caption leading-relaxed text-amber-900">
-                Vous avez encaissé le règlement des produits auprès du client. Remettez cette somme à{" "}
-                <span className="font-semibold">{mission.merchantName}</span> puis confirmez le versement.
+                Vous avez encaissé le règlement des produits auprès du client. Réglez{" "}
+                <span className="font-semibold">{mission.merchantName}</span> : soit en ligne avec le lien de
+                paiement ci-dessus, soit en lui remettant cette somme puis en confirmant le versement.
               </p>
               <div className="mt-3">
                 <MerchantRemittanceButton deliveryId={mission.id} merchantName={mission.merchantName} />
