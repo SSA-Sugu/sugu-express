@@ -272,7 +272,7 @@ export async function submitDeliveryOtp(deliveryId: string, code: string): Promi
          */
         const productTotal = Number(orderRow?.product_total ?? 0);
 
-        const { error: updateError } = await admin
+        const { data: confirmedCod, error: updateError } = await admin
           .from("deliveries")
           .update({
             otp_verified_at: nowIso,
@@ -285,8 +285,13 @@ export async function submitDeliveryOtp(deliveryId: string, code: string): Promi
             status: "delivered",
           })
           .eq("id", deliveryId)
-          .eq("delivery_employee_id", auth.employeeId);
+          .eq("delivery_employee_id", auth.employeeId)
+          .eq("status", "assigned")
+          .select("id");
         if (updateError) return { ok: false, error: "Confirmation impossible." };
+        if (!confirmedCod?.length) {
+          return { ok: false, error: "Cette mission a déjà été confirmée par une autre tentative." };
+        }
 
         // Traçabilité dédiée du règlement d'espèces pour le marchand
         if (orderRow?.id && orderRow?.merchant_id) {
@@ -305,7 +310,7 @@ export async function submitDeliveryOtp(deliveryId: string, code: string): Promi
          * Aucun fond en séquestre, aucune remise d'espèces produit : la
          * livraison se clôture normalement après l'OTP.
          */
-        const { error: updateError } = await admin
+        const { data: confirmedReleased, error: updateError } = await admin
           .from("deliveries")
           .update({
             otp_verified_at: nowIso,
@@ -316,8 +321,13 @@ export async function submitDeliveryOtp(deliveryId: string, code: string): Promi
             status: "delivered",
           })
           .eq("id", deliveryId)
-          .eq("delivery_employee_id", auth.employeeId);
+          .eq("delivery_employee_id", auth.employeeId)
+          .eq("status", "assigned")
+          .select("id");
         if (updateError) return { ok: false, error: "Confirmation impossible." };
+        if (!confirmedReleased?.length) {
+          return { ok: false, error: "Cette mission a déjà été confirmée par une autre tentative." };
+        }
       } else {
         /* CAS 2 : PAIEMENT EN LIGNE (Fonds en séquestre)
          * Le déblocage du paiement produit détenu par Sugu (BR-10) DOIT être
@@ -333,7 +343,7 @@ export async function submitDeliveryOtp(deliveryId: string, code: string): Promi
           };
         }
 
-        const { error: updateError } = await admin
+        const { data: confirmedReleased, error: updateError } = await admin
           .from("deliveries")
           .update({
             otp_verified_at: nowIso,
@@ -344,8 +354,13 @@ export async function submitDeliveryOtp(deliveryId: string, code: string): Promi
             status: "delivered",
           })
           .eq("id", deliveryId)
-          .eq("delivery_employee_id", auth.employeeId);
+          .eq("delivery_employee_id", auth.employeeId)
+          .eq("status", "assigned")
+          .select("id");
         if (updateError) return { ok: false, error: "Confirmation impossible." };
+        if (!confirmedReleased?.length) {
+          return { ok: false, error: "Cette mission a déjà été confirmée par une autre tentative." };
+        }
       }
 
       // Le coursier redevient disponible pour un nouvel envoi.

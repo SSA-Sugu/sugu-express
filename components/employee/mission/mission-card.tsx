@@ -202,6 +202,7 @@ export default function MissionCard({ mission }: { mission: Mission }) {
       </div>
 
       <CheckpointButton
+        key={`${mission.id}:${mission.step}`}
         deliveryId={mission.id}
         step={mission.step}
         otpAttempts={mission.otpAttempts ?? 0}

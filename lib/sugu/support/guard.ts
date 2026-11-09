@@ -49,17 +49,25 @@ export const requireSupport = cache(async (): Promise<SupportAuth> => {
   // ligne : l'absence de profil — ou de table avant la migration 012 — n'est
   // jamais bloquante.
   try {
-    const { data } = await createServiceClient()
+    const { data, error } = await createServiceClient()
       .from("support_members")
       .select("display_name, active")
       .eq("id", userId)
       .maybeSingle();
-    if (data) {
+
+    // Fail-closed pour les admins support : une erreur DB ou l'absence de
+    // profil ne doit jamais réactiver un compte désactivé.
+    if (error) {
+      if (role === "support_admin") return { ok: false, reason: "forbidden" };
+    } else if (data) {
       if (data.active === false) return { ok: false, reason: "forbidden" };
       if (data.display_name) name = data.display_name;
+    } else if (role === "support_admin") {
+      return { ok: false, reason: "forbidden" };
     }
   } catch {
-    // profil illisible : on garde le libellé par défaut
+    if (role === "support_admin") return { ok: false, reason: "forbidden" };
+    // Profil illisible pour les rôles historiques : libellé par défaut.
   }
 
   return { ok: true, userId, role, name, roleLabel: supportRoleLabel(role), isOwner: isSupportOwner(role) };
