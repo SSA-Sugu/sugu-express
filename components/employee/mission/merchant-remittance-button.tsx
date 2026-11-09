@@ -7,7 +7,7 @@
  */
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Banknote, Check, Loader2, TriangleAlert } from "lucide-react";
+import { Banknote, Loader2, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui";
 import { remitMerchantCash } from "@/lib/sugu/employee/actions";
 

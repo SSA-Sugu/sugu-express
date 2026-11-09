@@ -17,6 +17,7 @@ import ChatShortcut from "./chat-shortcut";
 import ClientMessagePicker from "./client-message-picker";
 import IssueSheet from "./issue-sheet";
 import MerchantRemittanceButton from "./merchant-remittance-button";
+import CodPaymentLinkButton from "./cod-payment-link-button";
 
 /** Ligne d'horodatage validé (audit des jalons, affichée sous la carte). */
 function AuditLine({ label, at }: { label: string; at: string | null }) {
@@ -46,7 +47,7 @@ export default function MissionCard({ mission }: { mission: Mission }) {
             </Badge>
           ) : (
             <Badge variant="outline" className="text-[10px] font-semibold text-leaf-deep border-leaf-soft bg-leaf-soft/30">
-              Payée en ligne
+              {mission.isCodPaidOnline ? "Produits réglés par lien" : "Payée en ligne"}
             </Badge>
           )}
         </div>
@@ -63,10 +64,27 @@ export default function MissionCard({ mission }: { mission: Mission }) {
         ) : mission.fee != null ? (
           <p className="min-w-0 shrink-0 whitespace-nowrap text-right text-body font-bold text-ink">
             {formatXof(mission.fee)}
-            <span className="ml-1 text-caption font-normal text-ink-soft">à encaisser</span>
+            <span className="ml-1 text-caption font-normal text-ink-soft">
+              {mission.isCodPaidOnline ? "de livraison à encaisser en espèces" : "à encaisser"}
+            </span>
           </p>
         ) : null}
       </div>
+
+      {mission.isCod && mission.codPaymentLinkAvailable ? (
+        <CodPaymentLinkButton
+          deliveryId={mission.id}
+          orderRef={mission.orderRef}
+          recipientName={mission.recipientFirstName}
+          recipientPhone={mission.recipientPhone}
+        />
+      ) : null}
+
+      {mission.isCodPaidOnline ? (
+        <p className="rounded-2xl border border-leaf-soft bg-leaf-soft/30 px-3.5 py-3 text-caption leading-relaxed text-leaf-deep">
+          Les produits sont réglés par LigdiCash. Si vous avez déjà encaissé leur montant en espèces, conservez-le comme remboursement ; les frais de livraison restent à régler séparément.
+        </p>
+      ) : null}
 
       {/* Parcours COD : remise des espèces au marchand après livraison */}
       {mission.isCod && mission.step === "delivered" && !mission.merchantCashRemittedAt ? (

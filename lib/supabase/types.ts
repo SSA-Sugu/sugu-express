@@ -161,6 +161,7 @@ export type Database = {
           fulfillment_type: "delivery" | "pickup";
           payment_status: string;
           payment_method: string;
+          payment_reference: string | null;
           product_total: number;
           delivery_cash: number;
           synced_at: string;
@@ -176,6 +177,7 @@ export type Database = {
           fulfillment_type?: "delivery" | "pickup";
           payment_status?: string;
           payment_method?: string;
+          payment_reference?: string | null;
           product_total?: number;
           delivery_cash?: number;
           synced_at?: string;
@@ -425,9 +427,10 @@ export type Database = {
           merchant_id: string;
           employee_id: string;
           amount: number;
-          status: "pending_remittance" | "remitted" | "disputed";
+          status: "pending_remittance" | "remitted" | "disputed" | "paid_online";
           collected_at: string;
           remitted_at: string | null;
+          payment_reference: string | null;
           notes: string | null;
           created_at: string;
         };
@@ -438,9 +441,10 @@ export type Database = {
           merchant_id: string;
           employee_id: string;
           amount: number;
-          status?: "pending_remittance" | "remitted" | "disputed";
+          status?: "pending_remittance" | "remitted" | "disputed" | "paid_online";
           collected_at?: string;
           remitted_at?: string | null;
+          payment_reference?: string | null;
           notes?: string | null;
           created_at?: string;
         };

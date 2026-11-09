@@ -165,6 +165,8 @@ export interface Mission {
   returnedAt?: string | null;
   /* Suivi spécifique paiement à la livraison (COD) vs en ligne */
   isCod?: boolean;
+  isCodPaidOnline?: boolean;
+  codPaymentLinkAvailable?: boolean;
   productTotal?: number;
   merchantCashAmount?: number;
   merchantCashCollected?: boolean;
