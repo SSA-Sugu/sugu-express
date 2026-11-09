@@ -137,6 +137,10 @@ tests). Aucune écriture `app_biolink` dans l'app.
 | Sécurité | Lecture/écriture bornées à `delivery_employee_id` ; URL construite uniquement depuis un UUID de commande et une base HTTPS en production. |
 | Vérification | `npm run verify:cod` (règles de visibilité + construction d'URL). |
 
+### Limite connue
+
+La référence relie le paiement à la commande, mais ne permet pas de distinguer si le client ou le coursier a initié le payin. Si le coursier règle en ligne avant la validation OTP, le système ne sait pas non plus prouver qu'il avait déjà encaissé les espèces produits : cette déclaration/réconciliation reste à ajouter si cette preuve est exigée pour l'exploitation.
+
 ## Outils de test
 
 | Commande | Effet |

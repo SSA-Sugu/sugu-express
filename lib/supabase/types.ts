@@ -462,9 +462,10 @@ export type Database = {
           merchant_id: string;
           employee_id: string;
           amount: number;
-          status: "pending_remittance" | "remitted" | "disputed";
+          status: "pending_remittance" | "remitted" | "disputed" | "paid_online";
           collected_at: string;
           remitted_at: string | null;
+          payment_reference: string | null;
           notes: string | null;
           created_at: string;
         };
@@ -475,9 +476,10 @@ export type Database = {
           merchant_id: string;
           employee_id: string;
           amount: number;
-          status?: "pending_remittance" | "remitted" | "disputed";
+          status?: "pending_remittance" | "remitted" | "disputed" | "paid_online";
           collected_at?: string;
           remitted_at?: string | null;
+          payment_reference?: string | null;
           notes?: string | null;
           created_at?: string;
         };

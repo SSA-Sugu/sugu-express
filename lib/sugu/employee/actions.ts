@@ -251,7 +251,11 @@ export async function submitDeliveryOtp(deliveryId: string, code: string): Promi
       merchant_id?: string;
     } | null | undefined;
     const orderRef = orderRow?.biolink_order_id ?? delivery.id;
-    const isCod = orderRow?.payment_method === "cash_on_delivery" || orderRow?.payment_status === "cash_on_delivery";
+    const isCodPaidOnline = orderRow?.payment_status === "cash_on_delivery_paid_online";
+    const isCod =
+      !isCodPaidOnline &&
+      (orderRow?.payment_method === "cash_on_delivery" ||
+        orderRow?.payment_status === "cash_on_delivery");
 
     const verification = await suguCommerce.verifyDeliveryOtp(orderRef, trimmedCode);
     const attempts = (delivery.otp_attempts ?? 0) + 1;
@@ -296,6 +300,24 @@ export async function submitDeliveryOtp(deliveryId: string, code: string): Promi
             collected_at: nowIso,
           });
         }
+      } else if (isCodPaidOnline) {
+        /* CAS 1 bis : COD dont les produits ont été réglés par le lien.
+         * Aucun fond en séquestre, aucune remise d'espèces produit : la
+         * livraison se clôture normalement après l'OTP.
+         */
+        const { error: updateError } = await admin
+          .from("deliveries")
+          .update({
+            otp_verified_at: nowIso,
+            otp_attempts: attempts,
+            otp_locked_until: null,
+            cash_collected: true,
+            payment_release_state: "released",
+            status: "delivered",
+          })
+          .eq("id", deliveryId)
+          .eq("delivery_employee_id", auth.employeeId);
+        if (updateError) return { ok: false, error: "Confirmation impossible." };
       } else {
         /* CAS 2 : PAIEMENT EN LIGNE (Fonds en séquestre)
          * Le déblocage du paiement produit détenu par Sugu (BR-10) DOIT être
