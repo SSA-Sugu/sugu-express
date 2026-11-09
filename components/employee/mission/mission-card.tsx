@@ -35,7 +35,8 @@ export default function MissionCard({ mission }: { mission: Mission }) {
   const productsSettled =
     Boolean(mission.isCodPaidOnline) || Boolean(mission.merchantCashRemittedAt);
   const totalCodToCollect =
-    (mission.fee ?? 0) + (productsSettled ? 0 : (mission.productTotal ?? 0));
+    (mission.fee ?? 0) +
+    (mission.isCod && !productsSettled ? (mission.productTotal ?? 0) : 0);
 
   return (
     <Card className="grid w-full min-w-0 gap-4 overflow-hidden p-5">

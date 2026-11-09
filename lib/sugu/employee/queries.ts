@@ -25,7 +25,7 @@
 import { createServiceClient } from "@/lib/supabase/service-client";
 import { asFriendlyError, friendlyDbError } from "@/lib/sugu/queries";
 import { formatTime, shortId, toVehicleType } from "@/lib/sugu/format";
-import { buildCodPaymentUrl, codLinkStage } from "@/lib/sugu/employee/cod-link";
+import { buildCodPaymentUrl, codLinkStage } from "./cod-link";
 import type { DeliveryStatus, IncidentType, PaymentReleaseState } from "@/lib/supabase/types";
 import {
   DEMO_ACTIVE_MISSION,

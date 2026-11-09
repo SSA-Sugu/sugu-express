@@ -129,13 +129,16 @@ tests). Aucune écriture `app_biolink` dans l'app.
 
 ## Lien de paiement COD (Biolink)
 
-| Élément | Détail |
-|---|---|
-| Page de paiement | Biolink `/cod-pay/<order>` (implémentée dans `Sugu/`) ; LigdiCash avec redirection paie les produits, jamais les frais. |
-| Configuration serveur | `BIOLINK_APP_URL` (URL publique HTTPS de Biolink). Absente/invalide → aucun lien approximatif : la carte propose « Obtenir le lien de paiement » (`getCodPaymentLink`). |
-| Données | `app_sugu.orders.payment_reference` (migration 013) reçoit la référence LigdiCash ou `CASH-REMITTED-…` ; `payment_status` (Biolink 060) distingue le règlement en ligne (`cash_on_delivery_paid_online`) de l'espèce. Le lien est masqué dès qu'elle est posée. |
-| Sécurité | Lecture/écriture bornées à `delivery_employee_id` ; URL construite uniquement depuis un UUID de commande et une base HTTPS en production. |
-| Vérification | `npm run verify:cod` (règles de visibilité + construction d'URL). |
+Configurer `BIOLINK_APP_URL` côté serveur Sugu Express avec l'URL HTTPS publique
+de l'application Biolink. Le lien du livreur (`/cod-pay/<commande>`) est remis
+avec la mission COD dès qu'elle est attribuée, avec les coordonnées du client ;
+il ouvre le paiement LigdiCash **avec redirection** des produits uniquement. Le
+même lien sert au client ou au coursier. Les frais de livraison restent dus en
+espèces. Après confirmation, le miroir Express marque le règlement marchand
+`paid_online` avec la référence LigdiCash et ne crée plus de remise d'espèces
+marchand en double. Le même lien mène ensuite au suivi de la commande ; le suivi
+Biolink affiche la référence et re-vérifie le paiement côté serveur. Le dashboard
+coursier doit être actualisé pour refléter le statut confirmé.
 
 ### Limite connue
 

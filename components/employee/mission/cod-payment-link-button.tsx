@@ -3,7 +3,7 @@
 /**
  * components/employee/mission/cod-payment-link-button.tsx
  * Lien de paiement des produits d'une commande « paiement à la livraison »
- * (COD), remis au coursier avec sa mission dès qu'il a la commande en main.
+ * (COD), remis au coursier avec sa mission dès qu'elle lui est attribuée.
  *
  * À la remise, deux possibilités avec le MÊME lien :
  *   · le client règle les produits (WhatsApp / SMS / copie) ;
