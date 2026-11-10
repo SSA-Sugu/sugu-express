@@ -90,6 +90,8 @@ export interface SupportCompany {
   /** Livraisons rattachées (toutes issues) — sert à choisir supprimer vs archiver. */
   deliveriesCount: number;
   deliveredCount: number;
+  /** Offres reçues (toutes issues) — un historique d'offres impose aussi l'archivage. */
+  offersCount: number;
 }
 
 /** Compte de l'équipe Support (dev principal ou admin). */

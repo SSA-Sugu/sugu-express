@@ -107,6 +107,109 @@ export async function toggleFleetActive(employeeId: string, active: boolean): Pr
 }
 
 /* ─────────────────────────────────────────────────────────────
+   Flotte — supprimer un équipier
+   Un coursier sans aucune livraison, conversation, note ou ligne de
+   rapprochement peut être supprimé avec son compte de connexion. Dès qu'un
+   historique existe, on refuse : le désactiver conserve les preuves et
+   l'attribution des livraisons passées (même logique que les sociétés).
+   ───────────────────────────────────────────────────────────── */
+const COURIER_HISTORY_TABLES = [
+  "delivery_incidents",
+  "cash_reconciliations",
+  "merchant_cash_settlements",
+  "delivery_ratings",
+  "express_conversations",
+] as const;
+
+async function countCourierRows(
+  admin: ReturnType<typeof createServiceClient>,
+  table: (typeof COURIER_HISTORY_TABLES)[number],
+  employeeId: string
+): Promise<number | null> {
+  const { count, error } = await admin
+    .from(table)
+    .select("id", { count: "exact", head: true })
+    .eq("employee_id", employeeId);
+  return error ? null : (count ?? 0);
+}
+
+export async function deleteFleetMember(employeeId: string): Promise<ActionResult> {
+  const auth = await requireCompanyManager();
+  if (!auth.ok) return { ok: false, error: "forbidden" };
+  if (!employeeId) return { ok: false, error: "Identifiant manquant." };
+
+  try {
+    const admin = createServiceClient();
+    const { data: employee } = await admin
+      .from("delivery_employees")
+      .select("id, name")
+      .eq("id", employeeId)
+      .eq("company_id", auth.companyId)
+      .maybeSingle();
+    if (!employee) return { ok: false, error: "Coursier introuvable." };
+
+    // Une mission en cours doit d'abord être terminée ou réaffectée.
+    const { count: liveCount, error: liveError } = await admin
+      .from("deliveries")
+      .select("id", { count: "exact", head: true })
+      .eq("delivery_employee_id", employeeId)
+      .in("status", ["assigned", "otp_pending_support", "incident"]);
+    if (liveError) return { ok: false, error: "Vérification des livraisons impossible." };
+    if ((liveCount ?? 0) > 0) {
+      return {
+        ok: false,
+        error: "Ce coursier a une livraison en cours : terminez-la ou réaffectez-la avant de le supprimer.",
+      };
+    }
+
+    const { count: deliveryHistory, error: deliveryHistoryError } = await admin
+      .from("deliveries")
+      .select("id", { count: "exact", head: true })
+      .eq("delivery_employee_id", employeeId);
+    if (deliveryHistoryError) {
+      return { ok: false, error: "Vérification de l'historique impossible." };
+    }
+
+    const historyCounts = await Promise.all(
+      COURIER_HISTORY_TABLES.map((table) => countCourierRows(admin, table, employeeId))
+    );
+    if (historyCounts.some((count) => count === null)) {
+      return { ok: false, error: "Vérification de l'historique impossible." };
+    }
+    if ((deliveryHistory ?? 0) > 0 || historyCounts.some((count) => (count ?? 0) > 0)) {
+      return {
+        ok: false,
+        error: "Ce coursier a un historique : désactivez-le pour conserver les livraisons et les preuves.",
+      };
+    }
+
+    // Révoque d'abord la connexion, puis supprime la fiche coursier. Si la
+    // fiche ne peut pas être supprimée, le compte ne peut déjà plus se connecter.
+    const { data: accounts, error: accountsError } = await admin
+      .from("accounts")
+      .select("id")
+      .eq("employee_id", employeeId);
+    if (accountsError) return { ok: false, error: "Suppression impossible." };
+    for (const account of accounts ?? []) {
+      const { error } = await admin.auth.admin.deleteUser(account.id);
+      if (error) return { ok: false, error: "Suppression du compte de connexion impossible." };
+    }
+
+    const { error: deleteError } = await admin
+      .from("delivery_employees")
+      .delete()
+      .eq("id", employeeId)
+      .eq("company_id", auth.companyId);
+    if (deleteError) return { ok: false, error: "Suppression impossible." };
+
+    revalidateManager();
+    return { ok: true };
+  } catch {
+    return { ok: false, error: "Suppression impossible." };
+  }
+}
+
+/* ─────────────────────────────────────────────────────────────
    Dispatch — accepter une offre (W-04, FR-09, BR-05/06)
    L'acceptation rend la société responsable du staffage ; elle est
    immédiate et auditée (delivery_offers.response = 'accepted').

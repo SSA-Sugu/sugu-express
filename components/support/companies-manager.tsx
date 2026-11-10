@@ -8,7 +8,7 @@
  * fois (copie ou WhatsApp), puis approuve / suspend / modifie / supprime.
  *
  * Supprimer : définitif si la société n'a aucun historique, sinon ARCHIVAGE
- * (connexions bloquées, historique de livraisons conservé).
+ * (connexions bloquées, historique de livraisons et d'offres conservé).
  */
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
@@ -18,6 +18,7 @@ import {
   Ban,
   BadgeCheck,
   Building2,
+  Inbox,
   KeyRound,
   Loader2,
   MapPinned,
@@ -36,6 +37,7 @@ import WhatsAppLink from "@/components/support/whatsapp-link";
 import {
   createCompany,
   deleteCompany,
+  purgeCompany,
   resetCompanyPassword,
   restoreCompany,
   setCompanyStatus,
@@ -342,7 +344,7 @@ function CompanyRow({
   onCredentials: (title: string, data: IssuedCredentials) => void;
 }) {
   const router = useRouter();
-  const [mode, setMode] = useState<"idle" | "edit" | "delete">("idle");
+  const [mode, setMode] = useState<"idle" | "edit" | "delete" | "purge">("idle");
   const [name, setName] = useState(company.name);
   const [manager, setManager] = useState(company.managerName ?? "");
   const [phone, setPhone] = useState(company.managerPhone ?? "");
@@ -353,7 +355,13 @@ function CompanyRow({
   const archived = Boolean(company.archivedAt);
   const meta = STATUS_META[company.status];
   const eligible = !archived && company.status === "approved" && company.zoneCount > 0;
-  const hasHistory = company.deliveriesCount > 0;
+  const hasHistory = company.deliveriesCount > 0 || company.offersCount > 0;
+  const historyLabel = [
+    company.deliveriesCount > 0 ? `${company.deliveriesCount} livraison(s)` : null,
+    company.offersCount > 0 ? `${company.offersCount} offre(s)` : null,
+  ]
+    .filter(Boolean)
+    .join(" et ");
 
   function run(
     task: () => Promise<{ ok: true } | { ok: false; error: string }>,
@@ -409,6 +417,24 @@ function CompanyRow({
     });
   }
 
+  function onPurge(): void {
+    onFeedback(null);
+    setLocalError(null);
+    startTransition(async () => {
+      const result = await purgeCompany(company.id, confirm);
+      if (!result.ok) {
+        setLocalError(errorText(result.error));
+        return;
+      }
+      onFeedback({
+        text: `« ${company.name} » supprimée définitivement, historique compris.`,
+        type: "success",
+      });
+      setMode("idle");
+      router.refresh();
+    });
+  }
+
   return (
     <Card className={cn("grid gap-4 p-5", archived && "opacity-80")}>
       <div className="flex flex-wrap items-start justify-between gap-4">
@@ -430,6 +456,10 @@ function CompanyRow({
             <span className="flex items-center gap-1.5">
               <Truck className="size-3.5" />
               {company.deliveredCount} livrée{company.deliveredCount > 1 ? "s" : ""} / {company.deliveriesCount}
+            </span>
+            <span className="flex items-center gap-1.5">
+              <Inbox className="size-3.5" />
+              {company.offersCount} offre{company.offersCount > 1 ? "s" : ""}
             </span>
             <span>Créée le {formatDate(company.createdAt)}</span>
           </p>
@@ -488,7 +518,7 @@ function CompanyRow({
         <div className="grid gap-3 rounded-2xl border border-destructive/20 bg-destructive/5 p-4">
           <p className="text-caption font-semibold text-destructive">
             {hasHistory
-              ? `« ${company.name} » a ${company.deliveriesCount} livraison(s) : elle sera ARCHIVÉE (connexions du gestionnaire et des coursiers bloquées, historique conservé).`
+              ? `« ${company.name} » a ${historyLabel} : elle sera ARCHIVÉE (connexions du gestionnaire et des coursiers bloquées, historique conservé).`
               : `« ${company.name} » n'a aucun historique : elle sera SUPPRIMÉE définitivement, comptes de connexion compris.`}
           </p>
           <Input
@@ -517,19 +547,70 @@ function CompanyRow({
         </div>
       ) : null}
 
+      {mode === "purge" ? (
+        <div className="grid gap-3 rounded-2xl border border-destructive/30 bg-destructive/5 p-4">
+          <p className="text-caption font-semibold text-destructive">
+            Suppression définitive de « {company.name} » : la société, ses comptes et son
+            historique ({historyLabel || "aucun"}) seront effacés. Les livraisons passées
+            perdront leur lien avec la société. Cette action est irréversible.
+          </p>
+          <Input
+            aria-label="Confirmer la suppression définitive en saisissant le nom"
+            size="sm"
+            placeholder={`Saisissez « ${company.name} » pour confirmer`}
+            value={confirm}
+            onChange={(event) => setConfirm(event.target.value)}
+          />
+          <div className="flex gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="destructive"
+              disabled={pending || confirm.trim() !== company.name}
+              onClick={onPurge}
+              className="gap-1.5"
+            >
+              {pending ? <Loader2 className="size-4 animate-spin" /> : <Trash2 className="size-4" />}
+              Supprimer définitivement
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={pending}
+              onClick={() => { setMode("idle"); setConfirm(""); setLocalError(null); }}
+            >
+              Annuler
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
       {mode === "idle" ? (
         <div className="flex flex-wrap gap-2">
           {archived ? (
-            <Button
-              size="sm"
-              variant="forest"
-              disabled={pending}
-              onClick={() => run(() => restoreCompany(company.id), "Société restaurée (en attente d'approbation).")}
-              className="gap-1.5"
-            >
-              {pending ? <Loader2 className="size-4 animate-spin" /> : <RotateCcw className="size-4" />}
-              Restaurer
-            </Button>
+            <>
+              <Button
+                size="sm"
+                variant="forest"
+                disabled={pending}
+                onClick={() => run(() => restoreCompany(company.id), "Société restaurée (en attente d'approbation).")}
+                className="gap-1.5"
+              >
+                {pending ? <Loader2 className="size-4 animate-spin" /> : <RotateCcw className="size-4" />}
+                Restaurer
+              </Button>
+              <Button
+                size="sm"
+                variant="destructive"
+                disabled={pending}
+                onClick={() => { setConfirm(""); setLocalError(null); setMode("purge"); }}
+                className="gap-1.5"
+              >
+                <Trash2 className="size-4" />
+                Supprimer définitivement
+              </Button>
+            </>
           ) : (
             <>
               {company.status !== "approved" ? (

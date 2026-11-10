@@ -7,9 +7,9 @@
  * Les libellés de statut sont textuels (indépendants de la couleur).
  */
 import { useState } from "react";
-import { Motorbike, Phone, Plus, UserCheck, UserX, Users } from "lucide-react";
+import { Loader2, Motorbike, Phone, Plus, Trash2, UserCheck, UserX, Users, X } from "lucide-react";
 import { Badge, Button, Input } from "@/components/ui";
-import { addFleetMember, toggleFleetActive } from "@/lib/sugu/manager/actions";
+import { addFleetMember, deleteFleetMember, toggleFleetActive } from "@/lib/sugu/manager/actions";
 import type { FleetMember } from "@/lib/sugu/manager/types";
 import { vehicleLabel } from "@/lib/sugu/format";
 
@@ -25,6 +25,9 @@ export default function RosterManager({ initialFleet }: { initialFleet: FleetMem
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const total = initialFleet.length;
   const availableCount = initialFleet.filter((e) => e.active && e.available).length;
@@ -63,6 +66,19 @@ export default function RosterManager({ initialFleet }: { initialFleet: FleetMem
 
   async function handleToggleActive(employeeId: string, currentActive: boolean) {
     await toggleFleetActive(employeeId, !currentActive);
+    window.location.reload();
+  }
+
+  async function handleDelete(employeeId: string) {
+    setDeletingId(employeeId);
+    setDeleteError(null);
+    const result = await deleteFleetMember(employeeId);
+    setDeletingId(null);
+    if (!result.ok) {
+      setConfirmDeleteId(null);
+      setDeleteError(result.error || "Suppression impossible.");
+      return;
+    }
     window.location.reload();
   }
 
@@ -135,6 +151,15 @@ export default function RosterManager({ initialFleet }: { initialFleet: FleetMem
           </div>
         </div>
 
+        {deleteError ? (
+          <p
+            role="alert"
+            className="rounded-xl border border-destructive/25 bg-destructive/10 px-4 py-3 text-xs font-semibold text-destructive"
+          >
+            {deleteError}
+          </p>
+        ) : null}
+
         {filtered.length === 0 ? (
           <div className="flex flex-col items-center justify-center rounded-3xl border border-dashed border-sand-strong bg-surface px-6 py-12 text-center">
             <Users className="size-10 text-ink-soft/60" />
@@ -171,30 +196,75 @@ export default function RosterManager({ initialFleet }: { initialFleet: FleetMem
                   </div>
                 </div>
 
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center gap-3">
                   <Badge variant={e.active ? (e.available ? "success" : "warning") : "secondary"}>
                     {e.active ? (e.available ? "Disponible" : "En mission") : "Inactif"}
                   </Badge>
 
-                  <Button
-                    type="button"
-                    variant={e.active ? "outline" : "secondary"}
-                    size="sm"
-                    onClick={() => handleToggleActive(e.id, e.active)}
-                    aria-label={e.active ? `Désactiver ${e.name}` : `Activer ${e.name}`}
-                  >
-                    {e.active ? (
-                      <>
-                        <UserX className="size-3.5 text-destructive" />
-                        <span className="text-destructive">Désactiver</span>
-                      </>
-                    ) : (
-                      <>
-                        <UserCheck className="size-3.5 text-emerald-700" />
-                        <span className="text-emerald-700">Activer</span>
-                      </>
-                    )}
-                  </Button>
+                  {confirmDeleteId === e.id ? (
+                    <>
+                      <Button
+                        type="button"
+                        variant="destructive"
+                        size="sm"
+                        disabled={deletingId === e.id}
+                        onClick={() => handleDelete(e.id)}
+                        aria-label={`Confirmer la suppression de ${e.name}`}
+                      >
+                        {deletingId === e.id ? (
+                          <Loader2 className="size-3.5 animate-spin" />
+                        ) : (
+                          <Trash2 className="size-3.5" />
+                        )}
+                        Confirmer
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        disabled={deletingId === e.id}
+                        onClick={() => setConfirmDeleteId(null)}
+                      >
+                        <X className="size-3.5" />
+                        Annuler
+                      </Button>
+                    </>
+                  ) : (
+                    <>
+                      <Button
+                        type="button"
+                        variant={e.active ? "outline" : "secondary"}
+                        size="sm"
+                        onClick={() => handleToggleActive(e.id, e.active)}
+                        aria-label={e.active ? `Désactiver ${e.name}` : `Activer ${e.name}`}
+                      >
+                        {e.active ? (
+                          <>
+                            <UserX className="size-3.5 text-destructive" />
+                            <span className="text-destructive">Désactiver</span>
+                          </>
+                        ) : (
+                          <>
+                            <UserCheck className="size-3.5 text-emerald-700" />
+                            <span className="text-emerald-700">Activer</span>
+                          </>
+                        )}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          setDeleteError(null);
+                          setConfirmDeleteId(e.id);
+                        }}
+                        aria-label={`Supprimer ${e.name}`}
+                        title="Supprimer ce coursier"
+                      >
+                        <Trash2 className="size-3.5 text-destructive" />
+                      </Button>
+                    </>
+                  )}
                 </div>
               </li>
             ))}

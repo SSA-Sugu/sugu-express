@@ -437,7 +437,7 @@ export async function deleteCompany(companyId: string, confirmName: string): Pro
         action: "company.archive",
         targetType: "company",
         targetId: companyId,
-        summary: `Société « ${company.name} » archivée (historique conservé : ${deliveriesCount ?? 0} livraison(s))`,
+        summary: `Société « ${company.name} » archivée (historique conservé : ${deliveriesCount ?? 0} livraison(s), ${offersCount ?? 0} offre(s))`,
         details: { deliveries: deliveriesCount ?? 0, offers: offersCount ?? 0 },
       });
       revalidateSupport();
@@ -458,6 +458,52 @@ export async function deleteCompany(companyId: string, confirmName: string): Pro
     return { ok: true, mode: "deleted" };
   } catch {
     return { ok: false, error: "Suppression impossible, réessayez." };
+  }
+}
+
+/* ─────────────────────────────────────────────────────────────
+   Sociétés — suppression définitive d'une société archivée
+   L'archivage est la voie normale (historique conservé). Cette action est
+   volontairement séparée et réservée aux sociétés DÉJÀ archivées : elle efface
+   la société, ses comptes et son historique. Les livraisons passées survivent
+   mais perdent leur lien avec la société.
+   ───────────────────────────────────────────────────────────── */
+export async function purgeCompany(companyId: string, confirmName: string): Promise<ActionResult> {
+  const gate = await authorize("manage_companies", true);
+  if (!gate.ok) return gate;
+  const { auth } = gate;
+  if (!companyId) return { ok: false, error: "Société introuvable." };
+
+  try {
+    const admin = createServiceClient();
+    const { data: company } = await admin
+      .from("delivery_companies")
+      .select("id, name, archived_at")
+      .eq("id", companyId)
+      .maybeSingle();
+    if (!company) return { ok: false, error: "Société introuvable." };
+    if (!company.archived_at) {
+      return { ok: false, error: "Archivez la société avant de la supprimer définitivement." };
+    }
+    if ((confirmName ?? "").trim() !== company.name) {
+      return { ok: false, error: "Saisissez exactement le nom de la société pour confirmer." };
+    }
+
+    const authIds = await collectCompanyAuthIds(admin, companyId);
+    const { error: deleteError } = await admin.from("delivery_companies").delete().eq("id", companyId);
+    if (deleteError) return { ok: false, error: "Suppression définitive impossible." };
+    await deleteAuthUsers(admin, authIds);
+
+    await logAudit(admin, actorOf(auth), {
+      action: "company.purge",
+      targetType: "company",
+      targetId: companyId,
+      summary: `Société « ${company.name} » supprimée définitivement avec son historique`,
+    });
+    revalidateSupport();
+    return { ok: true };
+  } catch {
+    return { ok: false, error: "Suppression définitive impossible." };
   }
 }
 

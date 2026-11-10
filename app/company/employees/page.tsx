@@ -19,8 +19,8 @@ export default async function TeamPage() {
         </p>
         <h1 className="mt-1 text-h1 text-ink">Équipe &amp; Équipiers</h1>
         <p className="mt-1 text-sm text-ink-soft">
-          Supervisez la disponibilité de vos coursiers, activez ou désactivez leur statut et
-          ajoutez de nouveaux membres à la flotte.
+          Supervisez la disponibilité de vos coursiers, activez ou désactivez leur statut,
+          supprimez un membre sans historique et ajoutez de nouveaux membres à la flotte.
         </p>
       </header>
 

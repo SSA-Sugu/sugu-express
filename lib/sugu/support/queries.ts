@@ -249,6 +249,19 @@ export async function getCompaniesForSupport(): Promise<SupportCompany[]> {
     totals.set(id, entry);
   });
 
+  // Le serveur archive dès qu'une offre existe, même sans livraison. Le même
+  // critère doit être visible dans l'UI pour ne pas promettre une suppression.
+  const { data: offers, error: offersError } = await admin
+    .from("delivery_offers")
+    .select("company_id")
+    .limit(20000);
+  if (offersError) throw supportDbError(offersError, "Sociétés (offres)");
+  const offerTotals = new Map<string, number>();
+  (offers ?? []).forEach((offer) => {
+    const id = offer.company_id as string;
+    offerTotals.set(id, (offerTotals.get(id) ?? 0) + 1);
+  });
+
   return ((data ?? []) as unknown as Array<{
     id: string;
     name: string;
@@ -279,6 +292,7 @@ export async function getCompaniesForSupport(): Promise<SupportCompany[]> {
     courierCount: c.employees?.length ?? 0,
     deliveriesCount: totals.get(c.id)?.all ?? 0,
     deliveredCount: totals.get(c.id)?.delivered ?? 0,
+    offersCount: offerTotals.get(c.id) ?? 0,
   }));
 }
 
