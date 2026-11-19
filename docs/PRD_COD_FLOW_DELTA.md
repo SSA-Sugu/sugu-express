@@ -46,7 +46,7 @@ What the courier receives through the course. The client phone number and drop l
 
 1. The courier sees the payment link in the mission as soon as it is assigned, with the client details.
 2. At hand-over, one of two paths:
-   - **The client pays by link.** The courier sends the link (WhatsApp, SMS or copy); the client pays the products online; the merchant is credited.
+   - **The client pays by link.** The courier copies the link and sends it from the app of their choice (WhatsApp, SMS, etc.); the client pays the products online; the merchant is credited.
    - **The client pays cash.** The courier collects the products and the delivery fee, then **pays the merchant himself with the same link**, or hands the cash to the merchant physically.
 3. The courier enters the client's OTP; the delivery is confirmed (**unchanged**).
 4. The mission shows whether the merchant is settled: "Products settled by link", or cash still to hand over.
@@ -61,7 +61,7 @@ What the courier receives through the course. The client phone number and drop l
 |---|---|---|---|---|---|---|
 | FR-13 | For orders paid online the courier shall collect only the delivery fee in cash. For COD orders the courier shall collect the delivery fee in cash and may also receive the products' price, which must reach the merchant through the payment link or a recorded physical cash hand-over. | Money flows stay traceable per order. | MVP | user decision | The mission states the payment mode, the amount to collect and who settles the merchant. | FR-05, FR-29 |
 | FR-29 | The payment link for a COD order shall be delivered with the courier's mission as soon as the mission is assigned, and removed once a payment is recorded. | The courier never searches for or generates the link; the client can pay as soon as the course is assigned. | MVP | user decision | Link visible from "assigned" to "paid"; absent before assignment, on non-COD orders, and after payment. | Payment integration |
-| FR-30 | The courier shall be able to send the link to the client (WhatsApp, SMS, copy) and to pay the merchant himself with it. | Both settlement paths work from one link. | MVP | user decision | Both actions are available on the mission; after payment the mission shows "settled by link". | FR-29 |
+| FR-30 | The courier shall be able to copy the link and send it from any messaging app, and to open it to pay the merchant himself. | Both settlement paths work from one link, with no channel integration. | MVP | user decision | Copy and open actions are available on the mission; after payment the mission shows "settled by link". | FR-29 |
 | FR-31 | Delivery shall still be closed only by a valid client OTP, for COD orders as for online orders. | Proof of delivery stays independent of payment. | MVP | user decision | A COD delivery cannot be completed without a valid OTP, whatever the payment state. | FR-12 |
 
 ---

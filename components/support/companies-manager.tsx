@@ -157,6 +157,7 @@ export default function CompaniesManager({ companies }: { companies: SupportComp
 
       {credentials ? (
         <CredentialsCard
+          key={credentials.data.password}
           credentials={credentials.data}
           title={credentials.title}
           onClose={() => setCredentials(null)}

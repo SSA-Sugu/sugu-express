@@ -99,16 +99,19 @@ export default function LoginForm({
 
       <input type="hidden" name="persona" value={persona} />
 
-      <Field label="Adresse email" htmlFor="email">
+      <Field
+        label={persona === "employee" ? "Téléphone ou adresse email" : "Adresse email"}
+        htmlFor="identifier"
+      >
         <Input
-          id="email"
-          type="email"
-          name="email"
+          id="identifier"
+          type={persona === "employee" ? "text" : "email"}
+          name={persona === "employee" ? "identifier" : "email"}
           required
-          autoComplete="email"
+          autoComplete={persona === "employee" ? "username" : "email"}
           placeholder={
             persona === "employee"
-              ? "vous@coursier.com"
+              ? "+226 70 00 00 00"
               : persona === "org"
                 ? "vous@sugu-support.com"
                 : "vous@societe.com"

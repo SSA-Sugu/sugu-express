@@ -7,10 +7,18 @@
  * Les libellés de statut sont textuels (indépendants de la couleur).
  */
 import { useState } from "react";
-import { Loader2, Motorbike, Phone, Plus, Trash2, UserCheck, UserX, Users, X } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { KeyRound, Loader2, Motorbike, Phone, Plus, Trash2, UserCheck, UserX, Users, X } from "lucide-react";
 import { Badge, Button, Input } from "@/components/ui";
-import { addFleetMember, deleteFleetMember, toggleFleetActive } from "@/lib/sugu/manager/actions";
+import CredentialsCard from "@/components/support/credentials-card";
+import {
+  addFleetMember,
+  deleteFleetMember,
+  resetFleetPassword,
+  toggleFleetActive,
+} from "@/lib/sugu/manager/actions";
 import type { FleetMember } from "@/lib/sugu/manager/types";
+import type { IssuedCredentials } from "@/lib/sugu/support/types";
 import { vehicleLabel } from "@/lib/sugu/format";
 
 // Le vélo n'est pas un véhicule supporté (migration 007) : le parc est moto,
@@ -18,20 +26,46 @@ import { vehicleLabel } from "@/lib/sugu/format";
 // plus de filtre « Vélos ».
 type Filter = "all" | "available" | "busy" | "moto" | "inactive";
 
+/** État affiché : activation, mission vivante et disponibilité sont trois faits distincts. */
+function fleetStatus(member: FleetMember): {
+  label: string;
+  variant: "success" | "warning" | "secondary";
+} {
+  if (!member.active) return { label: "Inactif", variant: "secondary" };
+  if (member.onMission) return { label: "En mission", variant: "warning" };
+  if (!member.available) return { label: "Indisponible", variant: "secondary" };
+  return { label: "Disponible", variant: "success" };
+}
+
+function FleetStatusBadge({ member }: { member: FleetMember }) {
+  const status = fleetStatus(member);
+  return <Badge variant={status.variant}>{status.label}</Badge>;
+}
+
 export default function RosterManager({ initialFleet }: { initialFleet: FleetMember[] }) {
+  const router = useRouter();
   const [filter, setFilter] = useState<Filter>("all");
   const [search, setSearch] = useState("");
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
+  const [email, setEmail] = useState("");
+  const [credentials, setCredentials] = useState<IssuedCredentials | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [toggleError, setToggleError] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [resettingId, setResettingId] = useState<string | null>(null);
 
   const total = initialFleet.length;
-  const availableCount = initialFleet.filter((e) => e.active && e.available).length;
-  const busyCount = initialFleet.filter((e) => e.active && !e.available).length;
+  // Deux faits distincts : `available` est la capacité opérationnelle utilisée
+  // par le dispatch, `onMission` la présence d'une livraison vivante. Un
+  // coursier peut être indisponible sans mission (bouton de disponibilité).
+  const busyCount = initialFleet.filter((e) => e.active && e.onMission).length;
+  const availableCount = initialFleet.filter(
+    (e) => e.active && e.available && !e.onMission
+  ).length;
   const inactiveCount = initialFleet.filter((e) => !e.active).length;
   const motoCount = initialFleet.filter((e) => e.vehicle_type === "moto").length;
 
@@ -40,8 +74,8 @@ export default function RosterManager({ initialFleet }: { initialFleet: FleetMem
       const q = search.toLowerCase();
       if (!e.name.toLowerCase().includes(q) && !e.phone.toLowerCase().includes(q)) return false;
     }
-    if (filter === "available") return e.active && e.available;
-    if (filter === "busy") return e.active && !e.available;
+    if (filter === "available") return e.active && e.available && !e.onMission;
+    if (filter === "busy") return e.active && e.onMission;
     if (filter === "inactive") return !e.active;
     if (filter === "moto") return e.vehicle_type === "moto";
     return true;
@@ -53,7 +87,7 @@ export default function RosterManager({ initialFleet }: { initialFleet: FleetMem
     setError(null);
     // Véhicule figé à la moto : le parc est moto, la voiture n'est pas
     // proposée (le modèle la supporte, cf. VehicleType). Le vélo n'existe pas.
-    const res = await addFleetMember({ name, phone, vehicle: "moto" });
+    const res = await addFleetMember({ name, phone, email, vehicle: "moto" });
     setAdding(false);
     if (!res.ok) {
       setError(res.error || "Veuillez vérifier les informations (nom et téléphone requis).");
@@ -61,12 +95,39 @@ export default function RosterManager({ initialFleet }: { initialFleet: FleetMem
     }
     setName("");
     setPhone("");
-    window.location.reload();
+    setEmail("");
+    setError(null);
+    setCredentials(res.credentials);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    router.refresh();
   }
 
   async function handleToggleActive(employeeId: string, currentActive: boolean) {
-    await toggleFleetActive(employeeId, !currentActive);
-    window.location.reload();
+    setToggleError(null);
+    setDeleteError(null);
+    const res = await toggleFleetActive(employeeId, !currentActive);
+    if (!res.ok) {
+      setToggleError(res.error);
+      // L'état a pu changer côté serveur malgré l'échec (ex. ban Auth) :
+      // on rafraîchit pour ne pas afficher un statut faux.
+      router.refresh();
+      return;
+    }
+    router.refresh();
+  }
+
+  async function handleResetAccess(employeeId: string) {
+    setResettingId(employeeId);
+    setToggleError(null);
+    setDeleteError(null);
+    const res = await resetFleetPassword(employeeId);
+    setResettingId(null);
+    if (!res.ok) {
+      setToggleError(res.error);
+      return;
+    }
+    setCredentials(res.credentials);
+    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   async function handleDelete(employeeId: string) {
@@ -92,6 +153,15 @@ export default function RosterManager({ initialFleet }: { initialFleet: FleetMem
 
   return (
     <div className="flex flex-col gap-8">
+      {credentials ? (
+        <CredentialsCard
+          key={credentials.password}
+          credentials={credentials}
+          title="Accès coursier prêt"
+          onClose={() => setCredentials(null)}
+        />
+      ) : null}
+
       {/* Compteurs de flotte */}
       <section className="grid grid-cols-2 gap-3 sm:grid-cols-4" aria-label="Statistiques de la flotte">
         <div className="rounded-2xl border border-border bg-surface p-4 shadow-card">
@@ -151,12 +221,12 @@ export default function RosterManager({ initialFleet }: { initialFleet: FleetMem
           </div>
         </div>
 
-        {deleteError ? (
+        {deleteError || toggleError ? (
           <p
             role="alert"
             className="rounded-xl border border-destructive/25 bg-destructive/10 px-4 py-3 text-xs font-semibold text-destructive"
           >
-            {deleteError}
+            {deleteError ?? toggleError}
           </p>
         ) : null}
 
@@ -197,9 +267,7 @@ export default function RosterManager({ initialFleet }: { initialFleet: FleetMem
                 </div>
 
                 <div className="flex flex-wrap items-center gap-3">
-                  <Badge variant={e.active ? (e.available ? "success" : "warning") : "secondary"}>
-                    {e.active ? (e.available ? "Disponible" : "En mission") : "Inactif"}
-                  </Badge>
+                  <FleetStatusBadge member={e} />
 
                   {confirmDeleteId === e.id ? (
                     <>
@@ -236,6 +304,12 @@ export default function RosterManager({ initialFleet }: { initialFleet: FleetMem
                         variant={e.active ? "outline" : "secondary"}
                         size="sm"
                         onClick={() => handleToggleActive(e.id, e.active)}
+                        disabled={e.active && e.onMission}
+                        title={
+                          e.active && e.onMission
+                            ? "Mission en cours : terminez-la ou réaffectez-la avant de désactiver"
+                            : undefined
+                        }
                         aria-label={e.active ? `Désactiver ${e.name}` : `Activer ${e.name}`}
                       >
                         {e.active ? (
@@ -248,6 +322,21 @@ export default function RosterManager({ initialFleet }: { initialFleet: FleetMem
                             <UserCheck className="size-3.5 text-emerald-700" />
                             <span className="text-emerald-700">Activer</span>
                           </>
+                        )}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => handleResetAccess(e.id)}
+                        disabled={resettingId === e.id}
+                        aria-label={`Créer ou réinitialiser l'accès de ${e.name}`}
+                        title="Créer ou réinitialiser l'accès (nouveau mot de passe temporaire)"
+                      >
+                        {resettingId === e.id ? (
+                          <Loader2 className="size-3.5 animate-spin" />
+                        ) : (
+                          <KeyRound className="size-3.5 text-primary" />
                         )}
                       </Button>
                       <Button
@@ -285,7 +374,7 @@ export default function RosterManager({ initialFleet }: { initialFleet: FleetMem
         {error ? <p className="mb-3 text-xs font-medium text-destructive">{error}</p> : null}
 
         <form onSubmit={handleAdd} className="flex flex-col gap-4">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <div>
               <label
                 htmlFor="fleet-name"
@@ -320,7 +409,29 @@ export default function RosterManager({ initialFleet }: { initialFleet: FleetMem
                 placeholder="ex : +226 70 00 00 00"
               />
             </div>
+
+            <div>
+              <label
+                htmlFor="fleet-email"
+                className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-ink-soft"
+              >
+                Email (facultatif)
+              </label>
+              <Input
+                id="fleet-email"
+                name="email"
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="vous@exemple.com"
+              />
+            </div>
           </div>
+
+          <p className="text-xs text-ink-soft">
+            Un mot de passe temporaire est généré. Le coursier se connecte avec ce numéro de
+            téléphone (ou son email s&apos;il est renseigné), puis choisit son propre mot de passe.
+          </p>
 
           {/* Véhicule : le parc est moto. Aucun sélecteur — le vélo n'existe
               pas et la voiture reste optionnelle, non exposée pour l'instant. */}

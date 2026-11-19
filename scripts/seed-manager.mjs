@@ -94,9 +94,14 @@ async function ensureUser() {
   if (msg.includes("already") || msg.includes("registered") || msg.includes("exist")) {
     const existing = await findUserByEmail(email);
     if (existing) {
-      // Réinitialise le mot de passe pour garantir que l'identifiant imprimé fonctionne.
+      // Réinitialise le mot de passe et lève un éventuel drapeau de première
+      // connexion : le compte de test doit ouvrir directement le dashboard.
       const { error: updErr } = await supabase.auth.admin.updateUserById(existing.id, {
         password,
+        app_metadata: {
+          ...(existing.app_metadata ?? {}),
+          sugu_must_change_password: false,
+        },
       });
       if (updErr) throw updErr;
       return existing.id;

@@ -34,6 +34,8 @@ export interface FleetMember {
   vehicle_type: VehicleType;
   available: boolean;
   active: boolean;
+  /** Une livraison vivante est affectée à ce coursier (garde de désactivation). */
+  onMission: boolean;
   deliveries_completed: number;
 }
 
@@ -126,6 +128,25 @@ export interface CourierRating {
 
 /** État d'approbation + couverture d'une société (W-01, FR-02/03). */
 export interface CompanyStanding {
+  status: CompanyStatus;
+  approvedAt: string | null;
+  suspendedAt: string | null;
+  zoneCount: number;
+}
+
+/**
+ * Paramètres self-service du gestionnaire : coordonnées personnelles,
+ * informations de la société et rattachement du compte de connexion.
+ * `loginEmail` vient de `auth.users` — il n'est jamais modifiable ici.
+ */
+export interface ManagerSettings {
+  companyId: string;
+  companyName: string;
+  companyContact: string | null;
+  managerName: string | null;
+  managerPhone: string | null;
+  managerEmail: string | null;
+  loginEmail: string | null;
   status: CompanyStatus;
   approvedAt: string | null;
   suspendedAt: string | null;

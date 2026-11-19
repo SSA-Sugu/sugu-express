@@ -463,7 +463,7 @@ try {
   console.log("     3. Se déconnecter → coursier@sugu.test (SuguExpress!2026)");
   console.log("        /employee : checkpoints, puis « Saisir le code client » → l'OTP ci-dessus.");
   console.log("     4. Support éventuel : support@sugu.test → /org");
-  console.log("        Rapprochement des espèces : /company/reconciliations");
+  console.log("        Rapprochement des espèces : /company/settings#rapprochement");
   console.log("═══════════════════════════════════════════════════════════\n");
 } catch (e) {
   console.error(

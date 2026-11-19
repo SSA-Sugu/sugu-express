@@ -21,7 +21,8 @@
 import { createServiceClient } from "@/lib/supabase/service-client";
 import { friendlyDbError, getPlatformSettings } from "@/lib/sugu/queries";
 import { shortId, toVehicleType } from "@/lib/sugu/format";
-import type { DeliveryStatus } from "@/lib/supabase/types";
+import { getAuthEmail } from "@/lib/sugu/support/accounts";
+import type { CompanyStatus, DeliveryStatus } from "@/lib/supabase/types";
 import type {
   CourierStat,
   CourierRating,
@@ -31,6 +32,7 @@ import type {
   FleetMember,
   ManagerClient,
   ManagerIncident,
+  ManagerSettings,
   ManagerStats,
   ReconciliationRow,
   StatsPeriod,
@@ -244,6 +246,61 @@ export async function getManagerCompany(companyId: string): Promise<{ id: string
   return { id: companyId, name: data.name.trim() || "Sugu Express" };
 }
 
+/**
+ * Paramètres self-service du gestionnaire. Lecture bornée à `companyId` :
+ * aucune société tierce ne peut être lue, même avec un identifiant forgé.
+ * L'email de connexion est lu côté Auth (compte partagé avec Biolink) et
+ * reste en lecture seule dans l'interface.
+ */
+export async function getManagerSettings(
+  companyId: string,
+  userId: string
+): Promise<ManagerSettings> {
+  const admin = createServiceClient();
+  const [companyRes, loginEmail] = await Promise.all([
+    admin
+      .from("delivery_companies")
+      .select(
+        "id, name, contact, manager_name, manager_phone, manager_email, status, approved_at, suspended_at, zones:company_service_zones(id)"
+      )
+      .eq("id", companyId)
+      .maybeSingle(),
+    getAuthEmail(admin, userId),
+  ]);
+
+  if (companyRes.error) throw friendlyDbError(companyRes.error, "Paramètres du gestionnaire");
+  if (!companyRes.data) throw new Error(`Société introuvable (${companyId}).`);
+
+  const row = companyRes.data as unknown as {
+    name: string;
+    contact: string | null;
+    manager_name: string | null;
+    manager_phone: string | null;
+    manager_email: string | null;
+    status: CompanyStatus;
+    approved_at: string | null;
+    suspended_at: string | null;
+    zones?: { id: string }[] | null;
+  };
+
+  return {
+    companyId,
+    companyName: row.name.trim() || "Sugu Express",
+    companyContact: row.contact ?? null,
+    managerName: row.manager_name ?? null,
+    managerPhone: row.manager_phone ?? null,
+    managerEmail: row.manager_email ?? null,
+    loginEmail,
+    status: row.status,
+    approvedAt: row.approved_at,
+    suspendedAt: row.suspended_at,
+    zoneCount: row.zones?.length ?? 0,
+  };
+}
+
+/** Statuts d'une livraison vivante (mêmes valeurs que les gardes d'actions). */
+const LIVE_DELIVERY_STATUSES: DeliveryStatus[] = ["assigned", "otp_pending_support", "incident"];
+
 /** Flotte de la société. `select("*")` tolère une base non migrée (003). */
 export async function getFleet(companyId: string): Promise<FleetMember[]> {
   const admin = createServiceClient();
@@ -253,6 +310,18 @@ export async function getFleet(companyId: string): Promise<FleetMember[]> {
     .eq("company_id", companyId)
     .order("name", { ascending: true });
   if (error) throw friendlyDbError(error, "Flotte de la société");
+
+  // Source de vérité de l'état « en mission » : les livraisons vivantes, pas
+  // le drapeau `available` (qui peut rester faux après une clôture).
+  const { data: live } = await admin
+    .from("deliveries")
+    .select("delivery_employee_id")
+    .eq("delivery_company_id", companyId)
+    .in("status", LIVE_DELIVERY_STATUSES);
+  const onMissionIds = new Set(
+    (live ?? []).map((d) => d.delivery_employee_id).filter((id): id is string => Boolean(id))
+  );
+
   return (data ?? []).map((e) => {
     const row = e as Partial<Record<string, unknown>> & { id: string; name: string };
     return {
@@ -262,6 +331,7 @@ export async function getFleet(companyId: string): Promise<FleetMember[]> {
       vehicle_type: toVehicleType(row.vehicle_type),
       available: row.available !== false,
       active: row.active !== false,
+      onMission: onMissionIds.has(row.id),
       deliveries_completed: typeof row.deliveries_completed === "number" ? row.deliveries_completed : 0,
     };
   });

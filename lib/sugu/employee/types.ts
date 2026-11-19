@@ -49,7 +49,7 @@ export type Checkpoint = "to_pickup" | "picked_up" | "to_client";
 
 export const MISSION_STEP_LABELS: Record<MissionStep, string> = {
   assigned: "Mission assignée",
-  to_pickup: "En route vers le restaurant",
+  to_pickup: "En route vers la boutique",
   picked_up: "Commande récupérée",
   to_client: "En route vers le client",
   blocked: "Mission bloquée — assistance Sugu requise",
@@ -80,7 +80,7 @@ export function isReadOnlyStatus(status: string | null | undefined): boolean {
 
 /** Action CTA affichée pour faire avancer la mission d'une étape (hors OTP). */
 export const CHECKPOINT_CTA: Record<"assigned" | "to_pickup" | "picked_up", { checkpoint: Checkpoint; label: string }> = {
-  assigned: { checkpoint: "to_pickup", label: "Démarrer vers le restaurant" },
+  assigned: { checkpoint: "to_pickup", label: "Démarrer vers la boutique" },
   to_pickup: { checkpoint: "picked_up", label: "Confirmer la récupération" },
   picked_up: { checkpoint: "to_client", label: "Démarrer vers le client" },
 };

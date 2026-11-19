@@ -39,7 +39,7 @@ export default function MissionCard({ mission }: { mission: Mission }) {
     (mission.isCod && !productsSettled ? (mission.productTotal ?? 0) : 0);
 
   return (
-    <Card className="grid w-full min-w-0 gap-4 overflow-hidden p-5">
+    <Card className="grid w-full min-w-0 grid-cols-1 gap-4 overflow-hidden p-5">
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1.5">
           <Badge variant="secondary" className="max-w-full truncate font-bold">
@@ -80,9 +80,6 @@ export default function MissionCard({ mission }: { mission: Mission }) {
       {mission.isCod && mission.codPaymentLinkAvailable ? (
         <CodPaymentLinkButton
           deliveryId={mission.id}
-          orderRef={mission.orderRef}
-          recipientName={mission.recipientFirstName}
-          recipientPhone={mission.recipientPhone}
           initialUrl={mission.codPaymentUrl ?? null}
           stage={mission.codPaymentStage ?? "on_route"}
         />
@@ -212,7 +209,7 @@ export default function MissionCard({ mission }: { mission: Mission }) {
 
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
         <div className="grid min-w-0 flex-1 gap-1">
-          <AuditLine label="Départ vers le restaurant" at={mission.routeToPickupAt} />
+          <AuditLine label="Départ vers la boutique" at={mission.routeToPickupAt} />
           <AuditLine label="Commande récupérée" at={mission.pickedUpAt} />
           <AuditLine label="Départ vers le client" at={mission.routeToClientAt} />
           <AuditLine label="Livraison confirmée (code client)" at={mission.otpVerifiedAt ?? null} />

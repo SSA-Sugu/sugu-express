@@ -15,6 +15,7 @@ import { Button, Card } from "@/components/ui";
 import WhatsAppLink from "@/components/support/whatsapp-link";
 import {
   companyCredentialsMessage,
+  courierCredentialsMessage,
   formatPhoneDisplay,
   supportAdminCredentialsMessage,
 } from "@/lib/sugu/support/whatsapp";
@@ -64,17 +65,27 @@ export default function CredentialsCard({
       ? companyCredentialsMessage({
           managerName: credentials.recipientName,
           companyName: credentials.label,
-          email: credentials.email,
+          email: credentials.loginIdentifier,
           password: credentials.password,
           loginUrl: credentials.loginUrl,
         })
-      : supportAdminCredentialsMessage({
-          displayName: credentials.recipientName,
-          email: credentials.email,
-          password: credentials.password,
-          loginUrl: credentials.loginUrl,
-        });
+      : credentials.kind === "courier"
+        ? courierCredentialsMessage({
+            courierName: credentials.recipientName,
+            companyName: credentials.label,
+            phone: credentials.recipientPhone,
+            email: credentials.email,
+            password: credentials.password,
+            loginUrl: credentials.loginUrl,
+          })
+        : supportAdminCredentialsMessage({
+            displayName: credentials.recipientName,
+            email: credentials.loginIdentifier,
+            password: credentials.password,
+            loginUrl: credentials.loginUrl,
+          });
   const [message, setMessage] = useState(defaultMessage);
+  const courierUsesPhone = credentials.kind === "courier" && Boolean(credentials.recipientPhone);
 
   return (
     <Card className="grid gap-5 border-leaf/40 bg-leaf-tint p-5 sm:p-6">
@@ -98,12 +109,23 @@ export default function CredentialsCard({
 
       <p className="flex items-start gap-2 rounded-2xl border border-destructive/20 bg-destructive/5 px-4 py-3 text-caption font-semibold text-destructive">
         <ShieldAlert className="mt-0.5 size-4 shrink-0" />
-        Ce mot de passe n&apos;est affiché qu&apos;une seule fois et n&apos;est pas conservé. Transmettez-le
-        maintenant ; sinon, réinitialisez-le plus tard.
+        {credentials.kind === "company" || credentials.kind === "courier"
+          ? "Ce mot de passe temporaire n'est affiché qu'une seule fois. La personne devra créer son propre mot de passe à sa première connexion."
+          : "Ce mot de passe n'est affiché qu'une seule fois et n'est pas conservé. Transmettez-le maintenant ; sinon, réinitialisez-le plus tard."}
       </p>
 
       <div className="grid gap-3 sm:grid-cols-2">
-        <CopyField label="Email de connexion" value={credentials.email} />
+        <CopyField
+          label={courierUsesPhone ? "Téléphone de connexion" : "Email de connexion"}
+          value={
+            credentials.kind === "courier"
+              ? credentials.loginIdentifier
+              : (credentials.email ?? credentials.loginIdentifier)
+          }
+        />
+        {credentials.kind === "courier" && credentials.recipientPhone && credentials.email ? (
+          <CopyField label="Email (facultatif)" value={credentials.email} />
+        ) : null}
         <CopyField label="Mot de passe temporaire" value={credentials.password} mono />
       </div>
 

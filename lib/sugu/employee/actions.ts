@@ -102,7 +102,7 @@ const CHECKPOINT_COLUMN: Record<Checkpoint, keyof CheckpointRow> = {
 
 const ORDER_ERROR: Record<Checkpoint, string> = {
   to_pickup: "Mission introuvable.",
-  picked_up: "Démarrez d'abord la route vers le restaurant.",
+  picked_up: "Démarrez d'abord la route vers la boutique.",
   to_client: "Confirmez d'abord la récupération de la commande.",
 };
 

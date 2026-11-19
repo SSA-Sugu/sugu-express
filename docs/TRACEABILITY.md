@@ -31,6 +31,7 @@
 | Espace Support : `support_admin`, sociétés créées par Sugu, litiges, WhatsApp unique, journal d'audit | `012_support_space.sql §1–7` | Additif : `persona_role` + `support_admin` ; contact gestionnaire / créateur / archivage société ; prise en charge + issue de litige ; `support_members` + `support_audit_log` ; RLS/grants support et `NOTIFY pgrst`. |
 
 | Flux COD : `payment_reference` + `payment_status` miroir Biolink → Express | `013_cod_payment_reference.sql §1` | Additif : colonne `app_sugu.orders.payment_reference`, synchronisation alignée sur Sugu 042 + référence et statut en ligne, backfill. Le lien disparaît dès qu'un paiement (lien ou espèces) est référencé. |
+| Pont chat coursier ↔ messagerie marchand | `014_courier_merchant_chat_bridge.sql §1–6` | Additif : table `biolink_chat_bridge`, résolution boutique/commande/livraison Biolink, triggers bidirectionnels (`sugu.express_messages` ↔ `app_biolink.messages`, `kind='courier'`) avec garde anti-boucle, rattrapage des fils/messages existants, `auto_reply_off=true`, `NOTIFY pgrst`. Le message du coursier arrive dans l'onglet Messages du marchand, et sa réponse remonte au coursier. |
 
 ## Workflows W-01 → W-10
 
@@ -39,10 +40,10 @@
 | W-01 Société créée et approuvée par Sugu | `support/actions#createCompany` (société + compte gestionnaire + zone Ouaga/Saaba, identifiants remis une fois) ; `setCompanyStatus` ; `app/org/companies` ; `dispatch#rankCompanies` (filtre `approved`). |
 | W-02 Tarif/éligibilité | `rules#priceRequest` ; miroirs SQL 005 §1.4 ; admission `006 §6.3` (`intake_order` chiffre la mission dès la commande payée) ; `computeFee` déprécié (plus de devis par société). |
 | W-03 Dispatch 2 min | `dispatch#rankCompanies/#offerToNextCompany/#sweepPendingDispatch/#sweepExpiredOffersGlobal` ; `requested → offre` puis expiration paresseuse en lecture des surfaces de pilotage (`/company`, `/org`). |
-| W-04 Attribution | `manager/actions#acceptRequest/#assignCourier/#reassignCourier/#returnRequestToSugu` ; `demands-list`. |
-| W-05 OTP + libération | `employee/actions#submitDeliveryOtp` (+ contrats §10) ; `otp-sheet`. COD : `codLinkStage` / `buildCodPaymentUrl` + `getCodPaymentLink` remettent le lien de paiement des produits avec la mission (attribuée → livrée), `CodPaymentLinkButton` (WhatsApp / SMS / copie / paiement marchand) ; la clôture reste l'OTP. |
+| W-04 Attribution | `manager/actions#acceptRequest/#assignCourier/#reassignCourier/#returnRequestToSugu` ; `demands-list`. Désactivation refusée côté serveur et bouton désactivé tant qu'une livraison vivante (`assigned`, `otp_pending_support`, `incident`) est affectée (`getFleet.onMission`) ; la désactivation bannit le compte Auth, la réactivation le rétablit. |
+| W-05 OTP + libération | `employee/actions#submitDeliveryOtp` (+ contrats §10) ; `otp-sheet`. COD : `codLinkStage` / `buildCodPaymentUrl` + `getCodPaymentLink` remettent le lien de paiement des produits avec la mission (attribuée → livrée), `CodPaymentLinkButton` (copie uniquement ; paiement marchand conservé à l'étape livrée) ; la clôture reste l'OTP. |
 | W-06 Incident/retour/Support | `reportIssue` typé ; `support#resolveOtpIncident/#confirmMerchantReturnReceived` ; `app/org`. |
-| W-07 Rapprochement | `recordReconciliation` (motif d'écart obligatoire) ; `app/company/reconciliations`. |
+| W-07 Rapprochement | `recordReconciliation` (motif d'écart obligatoire) ; onglet Paramètres `app/company/settings#rapprochement` (l'ancienne route `/company/reconciliations` y redirige). |
 | W-08 Facture 100 FCFA | Trigger `trg_on_delivery_delivered` (001) : `monthly_invoice_total` ; manuel en V1 (D-08). |
 | W-09 Messages scopés | `sendEmployeeMessage` (lecture seule terminale) ; `thread-view` figé. |
 | W-10 Console Support / litiges | `app/org` (file + historique) ; `support/actions#claimIncident` / `#unclaimIncident` / `#addIncidentNote` / `#resolveIncident` / `#resolveOtpIncident` / `#confirmMerchantReturnReceived` ; chronologie `support_audit_log`. |
@@ -76,7 +77,7 @@
 | ID | Implémentation |
 |---|---|
 | FR-29 Lien remis avec la mission | `codLinkStage` (pur) : visible de `assigned` / `to_pickup` / `picked_up` / `to_client` à `delivered`, absent avant affectation, sur commande non COD, et dès qu'une `payment_reference` existe ; `getCodPaymentLink` en repli si `BIOLINK_APP_URL` manquait. |
-| FR-30 Envoyer / payer avec le lien | `CodPaymentLinkButton` : WhatsApp (`wa.me`), SMS, copie ; après livraison, « Payer le marchand avec ce lien ». |
+| FR-30 Envoyer / payer avec le lien | `CodPaymentLinkButton` : copie du lien (envoi depuis l'app du coursier) et ouverture du lien pour régler le marchand ; aucun envoi WhatsApp/SMS intégré. |
 | FR-31 Clôture par OTP | Inchangé : `submitDeliveryOtp` refuse la livraison sans code client valide, quel que soit l'état du paiement. |
 
 ## Règles BR-01 → BR-16
@@ -156,7 +157,7 @@ La référence relie le paiement à la commande, mais ne permet pas de distingue
 
 | Acteur | Canal dans Sugu Express | Détail |
 |---|---|---|
-| Marchand (boutique de retrait) | **Fil intégré + appel** | `openMissionChat` ouvre/crée le fil `kind='merchant'` ; la carte de mission propose « Contacter le marchand » ; `Messages` ne liste que les marchands ; composition verrouillée en lecture seule après clôture (BR-16). |
+| Marchand (boutique de retrait) | **Fil intégré + appel** | `openMissionChat` ouvre/crée le fil `kind='merchant'` ; la carte de mission propose « Contacter le marchand » ; `Messages` ne liste que les marchands ; composition verrouillée en lecture seule après clôture (BR-16). Migration 014 : chaque fil/message est répliqué dans `app_biolink.conversations/messages` (`kind='courier'`), donc l'onglet Messages du marchand le reçoit et sa réponse revient au coursier. |
 | Destinataire (client) | **Appel téléphonique UNIQUEMENT** | Pas de fil intégré : la carte de mission (« Client à livrer — appel uniquement », `tel:`) et la fiche client (onglet `Clients`) ne proposent que l'appel vers le numéro du destinataire, visible uniquement sur mission attribuée. |
 
 ## Véhicules (décision produit)
@@ -179,7 +180,7 @@ La référence relie le paiement à la commande, mais ne permet pas de distingue
 
 | ID | Implémentation |
 |---|---|
-| FR-21 Création société + gestionnaire | `support/actions#createCompany` : société, compte `accounts` (rôle `company`), zone par défaut Ouagadougou + Saaba, mot de passe temporaire renvoyé une seule fois (`CredentialsCard` / WhatsApp pré-rempli). |
+| FR-21 Création société + gestionnaire | `support/actions#createCompany` : société, compte `accounts` (rôle `company`), zone par défaut Ouagadougou + Saaba, mot de passe temporaire renvoyé une seule fois (`CredentialsCard` / WhatsApp pré-rempli), puis changement obligatoire via `/set-password` à la première connexion. |
 | FR-22 Modifier / reset / supprimer-archiver | `updateCompany`, `resetCompanyPassword`, `deleteCompany` (suppression si aucune livraison ni offre ; sinon archivage + bannissement des comptes), `restoreCompany` (retour `pending`). |
 | FR-23 Admins support | `addSupportAdmin`, `setSupportAdminActive`, `removeSupportAdmin`, `resetSupportAdminPassword` ; page `/org/team` (dev principal) ; `support_members.active` vérifié à chaque requête. |
 | FR-24 Tous les litiges + historique | `getSupportQueue` (aucun filtre par rôle) ; `DisputesBoard` : à traiter / historique, filtres à décider / non pris en charge / mes dossiers, recherche. |
@@ -191,8 +192,18 @@ La référence relie le paiement à la commande, mais ne permet pas de distingue
 | BR-18 Sociétés réservées au dev principal | `requireSupportOwner` + `manage_companies` / `verify_suspend_company` ; un admin reçoit `forbidden` côté serveur. |
 | BR-19 Admins limités aux litiges | `requireSupportOwner` sur `/org/companies`, `/org/team`, `/org/activity` ; `OwnerOnlyNotice` n'est qu'un écran, le refus est serveur. |
 | BR-20 Archiver une société avec historique | `deleteCompany` : livraisons vivantes refusées ; 0 livraison + 0 offre → suppression définitive ; sinon `archived_at` + statut `suspended` + comptes bannis. |
-| BR-21 Mots de passe temporaires | `generateTemporaryPassword` (crypto) ; jamais stocké ; affichage unique ; un mot de passe perdu est réinitialisé (nouvelle valeur), jamais retrouvé. |
+| BR-21 Mots de passe temporaires | `generateTemporaryPassword` (crypto) ; jamais stocké ; affichage unique ; changement forcé pour les comptes gestionnaires ET coursiers (`app_metadata.sugu_must_change_password` → `/set-password`) ; un mot de passe perdu est réinitialisé (nouvelle valeur), jamais retrouvé. |
+| Accès coursier créé par le gestionnaire | `manager/actions#addFleetMember` crée `auth.users` + `app_sugu.accounts` (rôle `employee`) avec le même mécanisme que les comptes société/support, et renvoie `IssuedCredentials` (`CredentialsCard`). Connexion par **téléphone ou email** : `lib/auth/identifier.ts` résout le numéro vers l'email technique ; sans email fourni, une adresse technique `coursier.<id>@sugushops.com` est utilisée (domaine produit réel, surchargeable par `SUGU_COURIER_EMAIL_DOMAIN`, jamais affiché). `resetFleetPassword` régénère un mot de passe temporaire depuis la fiche coursier et lève un éventuel bannissement Auth. |
 | BR-22 Numéro unique | Même implémentation que FR-27 ; numéro vide → `null` et aucun lien affiché. |
+
+## Paramètres gestionnaire (self-service)
+
+| Élément | Implémentation |
+|---|---|
+| Onglet Paramètres | `app/company/settings`, dernier onglet de `CompanyNav` ; le rapprochement y conserve ses KPI et `ReconciliationView`. `/company/reconciliations` redirige vers `#rapprochement`. |
+| Profil | `manager/actions#updateManagerProfile` — `delivery_companies.manager_name/phone/email`, écriture bornée à `companyId` ; l'email de contact n'est pas l'identifiant de connexion. |
+| Société | `manager/actions#updateCompanyInfo` — `name`, `contact` ; `revalidatePath("/company", "layout")` pour l'en-tête et le `PersonaBar`. |
+| Sécurité | `manager/actions#changeManagerPassword` — mot de passe actuel vérifié sur un client Supabase isolé, puis `auth.updateUser` ; révocation des autres sessions. L'email de connexion (`auth.users`, partagé avec Biolink) reste en lecture seule. |
 
 ## Règles COD BR-23 → BR-25
 
@@ -204,7 +215,7 @@ La référence relie le paiement à la commande, mais ne permet pas de distingue
 
 ## Décisions Support D-12 → D-16
 
-D-12 sociétés créées par le dev principal · D-13 les admins support peuvent libérer / bloquer un paiement (retrait = une ligne de `MATRIX.release_block_payment`) · D-14 suppression dure sans historique, archivage sinon · D-15 liens `wa.me`, pas de WhatsApp Cloud API · D-16 mot de passe temporaire affiché une fois, pas de changement forcé.
+D-12 sociétés créées par le dev principal · D-13 les admins support peuvent libérer / bloquer un paiement (retrait = une ligne de `MATRIX.release_block_payment`) · D-14 suppression dure sans historique, archivage sinon · D-15 liens `wa.me`, pas de WhatsApp Cloud API · D-16 mot de passe temporaire affiché une fois, puis changement forcé à la première connexion pour les gestionnaires.
 
 ## Décisions COD D-17 → D-20
 

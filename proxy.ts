@@ -7,9 +7,11 @@
  *   · `/` non connecté → `/login` (le login s'affiche d'abord)
  *   · `/login` connecté → `/` (le hub / dash prend le relais)
  *   · `/company`, `/employee`, `/org` non connecté → `/login`
+ *   · compte avec mot de passe temporaire → `/set-password` uniquement
  */
 import { createServerClient } from "@supabase/ssr";
 import { type NextRequest, NextResponse } from "next/server";
+import { needsPasswordSetup, SET_PASSWORD_PATH } from "@/lib/auth/password";
 
 const PROTECTED_PREFIXES = ["/company", "/employee", "/org"];
 
@@ -43,29 +45,47 @@ export async function proxy(request: NextRequest) {
     // Fallback
   }
 
+  // Toute redirection doit conserver les cookies éventuellement rafraîchis par
+  // getUser() : le refresh token Supabase est à usage unique, le perdre
+  // déconnecterait l'utilisateur au milieu du parcours.
+  const redirectTo = (pathname: string) => {
+    const url = request.nextUrl.clone();
+    url.pathname = pathname;
+    url.search = "";
+    const response = NextResponse.redirect(
+      url,
+      request.method === "GET" || request.method === "HEAD" ? 307 : 303
+    );
+    supabaseResponse.cookies.getAll().forEach(({ name, value, ...options }) => {
+      response.cookies.set(name, value, options);
+    });
+    return response;
+  };
+
   const path = request.nextUrl.pathname;
   const isRoot = path === "/";
   const isProtected = PROTECTED_PREFIXES.some((p) => path.startsWith(p));
   const isAuthRoute = path.startsWith("/login");
+  const isSetPasswordRoute = path === SET_PASSWORD_PATH;
+  const passwordSetupRequired = needsPasswordSetup(user);
+
+  // Tant que le mot de passe temporaire n'est pas remplacé, une seule page
+  // authentifiée est accessible. Cela couvre aussi les Server Actions des
+  // pages /company, /employee et /org (elles passent par ce proxy).
+  if (user && passwordSetupRequired && !isSetPasswordRoute) {
+    return redirectTo(SET_PASSWORD_PATH);
+  }
+
+  if (isSetPasswordRoute) {
+    if (!user) return redirectTo("/login");
+    if (!passwordSetupRequired) return redirectTo("/");
+    return supabaseResponse;
+  }
 
   // Entrée app : `/` exige une session, sinon on affiche le login d'abord.
-  if (isRoot && !user) {
-    const url = request.nextUrl.clone();
-    url.pathname = "/login";
-    return NextResponse.redirect(url);
-  }
-
-  if (isProtected && !user) {
-    const url = request.nextUrl.clone();
-    url.pathname = "/login";
-    return NextResponse.redirect(url);
-  }
-
-  if (isAuthRoute && user) {
-    const url = request.nextUrl.clone();
-    url.pathname = "/";
-    return NextResponse.redirect(url);
-  }
+  if (isRoot && !user) return redirectTo("/login");
+  if (isProtected && !user) return redirectTo("/login");
+  if (isAuthRoute && user) return redirectTo("/");
 
   return supabaseResponse;
 }

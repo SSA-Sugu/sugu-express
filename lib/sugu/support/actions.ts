@@ -122,7 +122,12 @@ export async function createCompany(input: {
 
   const admin = createServiceClient();
   const password = generateTemporaryPassword();
-  const user = await createAuthUser(admin, { email, password, displayName: managerName });
+  const user = await createAuthUser(admin, {
+    email,
+    password,
+    displayName: managerName,
+    requirePasswordSetup: true,
+  });
   if (!user.ok) return { ok: false, error: user.error };
 
   /** Annule une création partielle : aucune société orpheline, aucun login orphelin. */
@@ -191,6 +196,7 @@ export async function createCompany(input: {
         recipientName: managerName,
         recipientPhone: phone,
         email,
+        loginIdentifier: email,
         password,
         loginUrl: await resolveLoginUrl(),
         kind: "company",
@@ -327,7 +333,7 @@ export async function resetCompanyPassword(companyId: string): Promise<Credentia
     if (!email) return { ok: false, error: "Email du gestionnaire introuvable." };
 
     const password = generateTemporaryPassword();
-    if (!(await setAuthPassword(admin, account.id, password))) {
+    if (!(await setAuthPassword(admin, account.id, password, { requirePasswordSetup: true }))) {
       return { ok: false, error: "Réinitialisation impossible." };
     }
 
@@ -345,6 +351,7 @@ export async function resetCompanyPassword(companyId: string): Promise<Credentia
         recipientName: company.manager_name ?? "Gestionnaire",
         recipientPhone: company.manager_phone ?? company.contact ?? null,
         email,
+        loginIdentifier: email,
         password,
         loginUrl: await resolveLoginUrl(),
         kind: "company",
@@ -613,6 +620,7 @@ export async function addSupportAdmin(input: {
         recipientName: displayName,
         recipientPhone: phone,
         email,
+        loginIdentifier: email,
         password,
         loginUrl: await resolveLoginUrl(),
         kind: "support_admin",
@@ -742,6 +750,7 @@ export async function resetSupportAdminPassword(memberId: string): Promise<Crede
         recipientName: member.display_name,
         recipientPhone: member.phone ?? null,
         email,
+        loginIdentifier: email,
         password,
         loginUrl: await resolveLoginUrl(),
         kind: "support_admin",

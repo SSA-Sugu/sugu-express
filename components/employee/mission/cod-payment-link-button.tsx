@@ -5,54 +5,35 @@
  * Lien de paiement des produits d'une commande « paiement à la livraison »
  * (COD), remis au coursier avec sa mission dès qu'elle lui est attribuée.
  *
- * À la remise, deux possibilités avec le MÊME lien :
- *   · le client règle les produits (WhatsApp / SMS / copie) ;
- *   · le client donne les espèces et le coursier règle LUI-MÊME le marchand
- *     avec le lien (au lieu de lui remettre les espèces).
- * Les frais de livraison restent en espèces ; la clôture passe toujours par le
- * code du client (OTP). Règles d'affichage : `lib/sugu/employee/cod-link.ts`.
+ * Deux gestes : COPIER le lien (le coursier le colle dans l'app de son choix —
+ * aucune intégration d'envoi n'est nécessaire) et OUVRIR le lien pour régler
+ * lui-même le marchand quand il a encaissé les espèces des produits.
  */
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import {
-  Copy,
-  ExternalLink,
-  Link2,
-  Loader2,
-  MessageCircle,
-  MessageSquare,
-  RefreshCw,
-  TriangleAlert,
-  Wallet,
-} from "lucide-react";
+import { Banknote, Check, Copy, ExternalLink, Link2, Loader2, RefreshCw, TriangleAlert, Wallet } from "lucide-react";
 import { Button } from "@/components/ui";
 import { getCodPaymentLink } from "@/lib/sugu/employee/actions";
 
 type Stage = "on_route" | "delivered";
 
-const COPY: Record<Stage, { title: string; body: string }> = {
+const COPY: Record<Stage, { title: string; hint: string }> = {
   on_route: {
     title: "Lien de paiement des produits",
-    body: "À la remise, deux possibilités : le client règle les produits avec ce lien, ou il vous remet les espèces et vous réglez ensuite le marchand vous-même avec ce même lien. Les frais de livraison restent à encaisser en espèces. Dans tous les cas, la livraison se clôture avec le code du client.",
+    hint: "Copiez-le et envoyez-le au client. S'il règle en espèces, payez le marchand vous-même avec ce même lien.",
   },
   delivered: {
-    title: "Reste à régler le marchand",
-    body: "Livraison confirmée. Le client peut régler les produits avec ce lien ; si vous avez encaissé les espèces des produits, payez le marchand vous-même avec ce lien au lieu de lui remettre les espèces — vous gardez alors les espèces encaissées. Les frais de livraison restent à vous.",
+    title: "Réglez le marchand",
+    hint: "Produits encaissés en espèces ? Ouvrez ce lien pour payer le marchand vous-même — vous gardez les espèces.",
   },
 };
 
 export default function CodPaymentLinkButton({
   deliveryId,
-  orderRef,
-  recipientName,
-  recipientPhone,
   initialUrl = null,
   stage = "on_route",
 }: {
   deliveryId: string;
-  orderRef: string;
-  recipientName: string;
-  recipientPhone: string | null;
   /** Lien déjà remis avec la mission (construit côté serveur). */
   initialUrl?: string | null;
   stage?: Stage;
@@ -90,114 +71,91 @@ export default function CodPaymentLinkButton({
     }
   }
 
-  const phoneDigits = recipientPhone?.replace(/\D/g, "") ?? "";
-  const phoneDial = recipientPhone?.replace(/[^\d+]/g, "") ?? "";
-  const message = `Bonjour ${recipientName}, voici le lien pour régler les produits de votre commande ${orderRef} : ${url}. Les frais de livraison restent à régler en espèces au livreur.`;
-  const whatsappUrl =
-    url && phoneDigits ? `https://wa.me/${phoneDigits}?text=${encodeURIComponent(message)}` : null;
-  const smsUrl = url && phoneDial ? `sms:${phoneDial}?body=${encodeURIComponent(message)}` : null;
   const copy = COPY[stage];
 
   return (
-    <div className="grid gap-3 rounded-2xl border border-amber-200 bg-amber-50/70 p-4">
-      <div className="grid gap-1">
-        <p className="text-sm font-bold text-amber-950">{copy.title}</p>
-        <p className="text-caption leading-relaxed text-amber-900">{copy.body}</p>
-        <p className="text-caption font-semibold leading-relaxed text-amber-950">
-          N&apos;envoyez pas le lien au client s&apos;il a déjà payé les produits en espèces.
-        </p>
+    <section className="min-w-0 overflow-hidden rounded-2xl border border-amber-200 bg-linear-to-br from-amber-50 via-white to-white">
+      <div className="flex items-start gap-3 border-b border-amber-100 px-4 py-3.5">
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-800">
+          <Wallet className="size-4" strokeWidth={2} />
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-bold text-amber-950">{copy.title}</p>
+          <p className="mt-0.5 text-[11px] leading-relaxed text-amber-900/80">{copy.hint}</p>
+        </div>
       </div>
 
-      {!url ? (
-        <Button
-          type="button"
-          variant="secondary"
-          size="default"
-          onClick={createLink}
-          disabled={pending}
-          className="w-full justify-center"
-        >
-          {pending ? <Loader2 className="size-4 animate-spin" /> : <Link2 className="size-4" />}
-          {pending ? "Préparation du lien…" : "Obtenir le lien de paiement"}
-        </Button>
-      ) : (
-        <div className="grid gap-2 sm:grid-cols-2">
-          {stage === "delivered" ? (
+      <div className="grid min-w-0 grid-cols-1 gap-2.5 p-4">
+        {url ? (
+          <>
+            <div className="flex min-w-0 items-center gap-2 rounded-xl border border-amber-200 bg-white px-3 py-2">
+              <Link2 className="size-4 shrink-0 text-amber-700" />
+              <code className="min-w-0 flex-1 truncate text-xs text-ink">{url}</code>
+            </div>
+
+            <Button
+              type="button"
+              variant="forest"
+              size="default"
+              onClick={copyLink}
+              className="w-full justify-center gap-2"
+            >
+              {copied ? <Check className="size-4" /> : <Copy className="size-4" />}
+              {copied ? "Lien copié" : "Copier le lien"}
+            </Button>
+
             <a
               href={url}
               target="_blank"
               rel="noopener noreferrer"
-              className="flex min-h-11 items-center justify-center gap-2 rounded-full bg-forest px-4 text-sm font-semibold text-white transition-colors hover:bg-forest-deep sm:col-span-2"
-            >
-              <Wallet className="size-4" />
-              Payer le marchand avec ce lien
-            </a>
-          ) : null}
-          {whatsappUrl ? (
-            <a
-              href={whatsappUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex min-h-11 items-center justify-center gap-2 rounded-full border border-amber-300 bg-white px-4 text-sm font-semibold text-amber-950 transition-colors hover:bg-amber-100"
-            >
-              <MessageCircle className="size-4" />
-              Envoyer au client (WhatsApp)
-            </a>
-          ) : null}
-          {smsUrl ? (
-            <a
-              href={smsUrl}
-              className="flex min-h-11 items-center justify-center gap-2 rounded-full border border-amber-300 bg-white px-4 text-sm font-semibold text-amber-950 transition-colors hover:bg-amber-100"
-            >
-              <MessageSquare className="size-4" />
-              Envoyer au client (SMS)
-            </a>
-          ) : null}
-          {stage === "on_route" ? (
-            <a
-              href={url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex min-h-11 items-center justify-center gap-2 rounded-full border border-amber-300 bg-white px-4 text-sm font-semibold text-amber-950 transition-colors hover:bg-amber-100"
+              className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-full border border-amber-300 bg-white px-5 text-sm font-semibold text-amber-950 transition-all duration-200 hover:bg-amber-50 active:scale-[0.97]"
             >
               <ExternalLink className="size-4" />
               Ouvrir le lien
             </a>
-          ) : null}
+
+          </>
+        ) : (
           <Button
             type="button"
             variant="secondary"
             size="default"
-            onClick={copyLink}
-            className="justify-center"
+            onClick={createLink}
+            disabled={pending}
+            className="w-full justify-center"
           >
-            <Copy className="size-4" />
-            {copied ? "Lien copié" : "Copier le lien"}
+            {pending ? <Loader2 className="size-4 animate-spin" /> : <Link2 className="size-4" />}
+            {pending ? "Préparation du lien…" : "Obtenir le lien de paiement"}
           </Button>
-        </div>
-      )}
+        )}
 
-      {error ? (
-        <div className="grid gap-2">
-          <p role="alert" className="flex items-center gap-1.5 text-caption font-semibold text-destructive">
-            <TriangleAlert className="size-3.5 shrink-0" />
-            {error}
-          </p>
-          {!url ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={createLink}
-              disabled={pending}
-              className="justify-center"
-            >
-              <RefreshCw className="size-3.5" />
-              Réessayer
-            </Button>
-          ) : null}
-        </div>
-      ) : null}
-    </div>
+        <p className="flex items-center gap-1.5 text-[11px] text-amber-900/80">
+          <Banknote className="size-3.5 shrink-0" />
+          Frais de livraison à encaisser en espèces.
+        </p>
+
+        {error ? (
+          <div className="grid gap-2">
+            <p role="alert" className="flex items-center gap-1.5 text-caption font-semibold text-destructive">
+              <TriangleAlert className="size-3.5 shrink-0" />
+              {error}
+            </p>
+            {!url ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={createLink}
+                disabled={pending}
+                className="justify-center"
+              >
+                <RefreshCw className="size-3.5" />
+                Réessayer
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+    </section>
   );
 }

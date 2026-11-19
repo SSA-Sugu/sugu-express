@@ -26,7 +26,7 @@
   2. Sugu Express creates the company, the manager's login, and a default coverage zone (Ouagadougou + Saaba). **Origin of the default zone: agent suggestion pending validation.**
   3. A temporary password is shown **once**; the developer copies it or sends it from the support WhatsApp Business number (pre-filled, editable message).
   4. The developer approves the company (immediately at creation, or later).
-  5. The manager logs in, creates couriers, and the company becomes eligible for offers.
+  5. The manager logs in, replaces the temporary password with their own on `/set-password`, creates couriers, and the company becomes eligible for offers.
 - **Alternate paths:**
   - The main developer can **suspend** a company (no new offers; the manager can still log in and sees why), **edit** its contact details, **reset** the manager's password, or **delete** it.
   - **Delete rule (agent suggestion pending validation):** a company with no deliveries and no offers is deleted permanently, logins included. A company with history is **archived** instead: its manager and couriers can no longer log in, it leaves dispatch, and its delivery/offer/cash history stays intact. An archived company can be restored (it returns as `pending`). A company with live deliveries cannot be deleted or archived.
@@ -70,7 +70,7 @@
 | ID | Requirement | User value | Priority | Origin | Acceptance signal | Dependencies |
 |---|---|---|---|---|---|---|
 | FR-02 | The main developer shall create, approve or suspend a company before it receives requests; there is no public sign-up. | Only verified providers serve Sugu missions. | MVP | user decision | A company created by the developer cannot receive offers until approved; no sign-up route exists. | W-01 |
-| FR-21 | The main developer shall create a company and its manager account in one step and hand over the credentials once. | Fast, controlled onboarding. | MVP | user decision | Company, login and zone exist; password is shown once and never stored. | FR-02 |
+| FR-21 | The main developer shall create a company and its manager account in one step and hand over the credentials once. | Fast, controlled onboarding. | MVP | user decision | Company, login and zone exist; password is shown once and never stored; the manager must replace it at first login. | FR-02 |
 | FR-22 | The main developer shall edit, reset the manager password of, delete or archive a company; a company with history shall be archived, not erased. | Clean offboarding without losing audit data. | MVP | agent suggestion pending validation | Company with history is archived and its logins blocked; one without history is deleted. | FR-21 |
 | FR-23 | The main developer shall add, deactivate, reactivate, remove and reset the password of support admins. | Delegation without giving up company control. | MVP | user decision | Admin can log in and work disputes; cannot reach company/team/journal pages or actions. | Roles |
 | FR-24 | Support (main developer and admins) shall see every dispute and its history. | Nothing is hidden or lost. | MVP | user decision | Open and resolved disputes list with filters, search, timeline. | W-06 |
@@ -123,8 +123,7 @@
 
 ## 8. Account lifecycle → REPLACE
 
-- **Account lifecycle:** No sign-up. The main developer creates a company and its manager account; the manager creates courier accounts; the main developer creates support admin accounts. Each new account receives a one-time temporary password handed over by the creator (copy or WhatsApp). A deactivated admin, or the manager/couriers of an archived company, can no longer log in; their history is kept.
-- **Open point (agent suggestion pending validation):** a self-service "change my password" screen and a forced change at first login are not specified yet; until then, password changes go through a reset by the main developer.
+- **Account lifecycle:** No sign-up. The main developer creates a company and its manager account; the manager creates courier accounts; the main developer creates support admin accounts. Each new account receives a one-time temporary password handed over by the creator (copy or WhatsApp). A company manager must replace that password on `/set-password` at first login; a deactivated admin, or the manager/couriers of an archived company, can no longer log in. Their history is kept.
 
 ---
 
@@ -177,7 +176,7 @@
 | D-13 | Can support admins release/block held payments? | Admins escalate to main developer vs admins decide | Admins can decide; the main developer can remove it by editing one permission | Faster resolution, wider money authority | Product owner, before pilot | pending validation |
 | D-14 | Company deletion | Hard delete vs archive | Hard delete only without history, archive otherwise | Audit data preserved | Product owner | pending validation |
 | D-15 | WhatsApp integration | `wa.me` links vs WhatsApp Cloud API | Links in V1 | Manual sending from the Business app | Revisit with volume | pending validation |
-| D-16 | Temporary passwords | One-time display vs email invite | One-time display, no forced change yet | Shared password until reset | Product owner, before production | pending validation |
+| D-16 | Temporary passwords | One-time display vs email invite | One-time display + forced change at first login for company managers | Temporary password cannot become a shared long-term password | Product owner, before production | pending validation |
 
 ---
 

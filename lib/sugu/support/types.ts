@@ -147,10 +147,13 @@ export interface IssuedCredentials {
   label: string;
   recipientName: string;
   recipientPhone: string | null;
-  email: string;
+  /** Email réel de connexion. `null` pour un coursier identifié par téléphone. */
+  email: string | null;
+  /** Identifiant saisi à l'écran de connexion (téléphone pour un coursier). */
+  loginIdentifier: string;
   password: string;
   loginUrl: string;
-  kind: "company" | "support_admin";
+  kind: "company" | "support_admin" | "courier";
 }
 
 /** Réglages du support (numéro WhatsApp Business unique). */

@@ -72,8 +72,39 @@ export function companyCredentialsMessage(input: {
     `Email : ${input.email}`,
     `Mot de passe temporaire : ${input.password}`,
     "",
+    "À la première connexion, vous serez invité à créer votre propre mot de passe.",
     "Sur la page de connexion, choisissez l'espace « Gestionnaire ». Ne partagez ces identifiants avec personne.",
     "— Support Sugu",
+  ].join("\n");
+}
+
+/** Accès coursier créé par son gestionnaire (connexion par téléphone ou email). */
+export function courierCredentialsMessage(input: {
+  courierName: string;
+  companyName: string;
+  phone: string | null;
+  email: string | null;
+  password: string;
+  loginUrl: string;
+}): string {
+  return [
+    `Bonjour ${input.courierName},`,
+    `Votre accès coursier Sugu Express pour ${input.companyName} est prêt.`,
+    "",
+    `Lien : ${input.loginUrl}`,
+    ...(input.phone ? [`Téléphone : ${formatPhoneDisplay(input.phone)}`] : []),
+    ...(input.email ? [`Email : ${input.email}`] : []),
+    `Mot de passe temporaire : ${input.password}`,
+    "",
+    `Sur la page de connexion, choisissez l'espace « Coursier ». Connectez-vous avec ${
+      input.phone && input.email
+        ? "votre téléphone ou votre email"
+        : input.phone
+          ? "votre téléphone"
+          : "votre email"
+    }.`,
+    "À la première connexion, vous serez invité à créer votre propre mot de passe.",
+    "— Sugu Express",
   ].join("\n");
 }
 

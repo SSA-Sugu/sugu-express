@@ -10,9 +10,15 @@
  *
  * ⚠️ Le mot de passe temporaire n'est JAMAIS stocké : il est renvoyé une seule
  *    fois à l'écran de celui qui crée le compte, pour transmission.
+ *
+ * Un compte gestionnaire créé ou réinitialisé par le Support porte le drapeau
+ * `sugu_must_change_password` dans `app_metadata` : à la première connexion, il
+ * est redirigé vers `/set-password` et ne peut pas accéder au dashboard avant
+ * d'avoir choisi son propre mot de passe.
  */
 import { randomInt } from "node:crypto";
 import type { createServiceClient } from "@/lib/supabase/service-client";
+import { MUST_CHANGE_PASSWORD_KEY } from "@/lib/auth/password";
 
 type Admin = ReturnType<typeof createServiceClient>;
 
@@ -60,13 +66,24 @@ export type CreateAuthUserResult = { ok: true; userId: string } | { ok: false; e
  */
 export async function createAuthUser(
   admin: Admin,
-  input: { email: string; password: string; displayName?: string }
+  input: {
+    email: string;
+    password: string;
+    displayName?: string;
+    /** Le compte devra choisir son mot de passe à la première connexion. */
+    requirePasswordSetup?: boolean;
+  }
 ): Promise<CreateAuthUserResult> {
+  const appMetadata = input.requirePasswordSetup
+    ? { [MUST_CHANGE_PASSWORD_KEY]: true }
+    : undefined;
+
   const { data, error } = await admin.auth.admin.createUser({
     email: input.email,
     password: input.password,
     email_confirm: true,
     user_metadata: input.displayName ? { display_name: input.displayName } : undefined,
+    app_metadata: appMetadata,
   });
   if (!error && data?.user) return { ok: true, userId: data.user.id };
 
@@ -80,10 +97,47 @@ export async function createAuthUser(
   return { ok: false, error: "Création du compte de connexion impossible." };
 }
 
-/** Définit un nouveau mot de passe (réinitialisation par le Support). */
-export async function setAuthPassword(admin: Admin, userId: string, password: string): Promise<boolean> {
-  const { error } = await admin.auth.admin.updateUserById(userId, { password });
+/**
+ * Définit un nouveau mot de passe (réinitialisation par le Support).
+ * `requirePasswordSetup` conserve les autres métadonnées du compte et pose le
+ * drapeau de première connexion sans écraser les données existantes.
+ */
+export async function setAuthPassword(
+  admin: Admin,
+  userId: string,
+  password: string,
+  options: { requirePasswordSetup?: boolean } = {}
+): Promise<boolean> {
+  let appMetadata: Record<string, unknown> | undefined;
+
+  if (options.requirePasswordSetup) {
+    const { data, error } = await admin.auth.admin.getUserById(userId);
+    if (error || !data?.user) return false;
+    appMetadata = {
+      ...(data.user.app_metadata ?? {}),
+      [MUST_CHANGE_PASSWORD_KEY]: true,
+    };
+  }
+
+  const { error } = await admin.auth.admin.updateUserById(userId, {
+    password,
+    ...(appMetadata ? { app_metadata: appMetadata } : {}),
+  });
   return !error;
+}
+
+/** Lève le drapeau après l'enregistrement du mot de passe personnel. */
+export async function clearAuthPasswordSetup(admin: Admin, userId: string): Promise<boolean> {
+  const { data, error } = await admin.auth.admin.getUserById(userId);
+  if (error || !data?.user) return false;
+
+  const { error: updateError } = await admin.auth.admin.updateUserById(userId, {
+    app_metadata: {
+      ...(data.user.app_metadata ?? {}),
+      [MUST_CHANGE_PASSWORD_KEY]: false,
+    },
+  });
+  return !updateError;
 }
 
 /** Email de connexion d'un utilisateur (source de vérité : auth.users). */

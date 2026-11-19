@@ -106,7 +106,12 @@ export default function TeamManager({
         ) : null}
 
         {credentials ? (
-          <CredentialsCard credentials={credentials.data} title={credentials.title} onClose={() => setCredentials(null)} />
+          <CredentialsCard
+            key={credentials.data.password}
+            credentials={credentials.data}
+            title={credentials.title}
+            onClose={() => setCredentials(null)}
+          />
         ) : null}
 
         <div className="grid gap-3">

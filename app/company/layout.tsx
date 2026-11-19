@@ -10,8 +10,8 @@ import { getSupportWhatsappNumber } from "@/lib/sugu/support/queries";
 
 /**
  * app/company/layout.tsx
- * Coquille de l'espace gestionnaire : barre horizontale blanche (logo Sugu
- * Express à gauche, navigation 4 sections, identité + déconnexion à droite),
+ * Coquille de l'espace gestionnaire : barre horizontale verte (logo Sugu
+ * Express à gauche, navigation 5 sections, identité + déconnexion à droite),
  * puis le contenu sur fond ivoire chaud.
  *
  * Le garde d'autorisation est appliqué ICI (défense en profondeur) : toute
@@ -34,7 +34,7 @@ export default async function CompanyLayout({ children }: { children: ReactNode 
     <div className="flex min-h-dvh flex-col bg-canvas">
       <header className="sticky top-0 z-20 border-b border-white/10 bg-forest">
         <div className="mx-auto flex h-16 w-full max-w-[1280px] items-center justify-between gap-3 px-4 sm:px-8">
-          <div className="flex items-center gap-4 sm:gap-6">
+          <div className="flex min-w-0 flex-1 items-center gap-4 sm:gap-6">
             <Link href="/company" className="flex shrink-0 items-center gap-2 active:scale-95">
               <SuguMark size={26} />
               <span className="hidden text-sm font-bold tracking-tight text-white sm:inline">
@@ -43,7 +43,7 @@ export default async function CompanyLayout({ children }: { children: ReactNode 
             </Link>
             <CompanyNav />
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             <ContactSupportLink phone={supportWhatsapp} context={`gestionnaire de ${company.name}.`} />
             <PersonaBar name={company.name} roleLabel="Gestionnaire" />
           </div>

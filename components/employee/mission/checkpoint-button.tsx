@@ -3,7 +3,7 @@
 /**
  * components/employee/mission/checkpoint-button.tsx
  * CTA principal de la carte mission : fait avancer la mission d'un point
- * d'étape (« Démarrer vers le restaurant » → … → « Confirmer la livraison »).
+ * d'étape (« Démarrer vers la boutique » → … → « Confirmer la livraison »).
  *
  * Comportement (spécification) :
  *  · En ligne : Server Action advanceMission, état de chargement, erreur
