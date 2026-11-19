@@ -462,7 +462,7 @@ try {
   console.log("        /company : la demande apparaît « Accepter & attribuer » (fenêtre 2 min).");
   console.log("     3. Se déconnecter → coursier@sugu.test (SuguExpress!2026)");
   console.log("        /employee : checkpoints, puis « Saisir le code client » → l'OTP ci-dessus.");
-  console.log("     4. Support éventuel : support@sugu.test → /org");
+  console.log("     4. Compte org        : ssa@sugushops.com → /org  (mot de passe : `org_password`)");
   console.log("        Rapprochement des espèces : /company/settings#rapprochement");
   console.log("═══════════════════════════════════════════════════════════\n");
 } catch (e) {

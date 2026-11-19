@@ -1,28 +1,30 @@
 /**
  * scripts/seed-support.mjs
- * Crée (ou réinitialise) un compte SUPPORT de test dans le Supabase partagé :
- * utilisateur auth + ligne `accounts` (role='support', toutes cibles nulles).
- * La connexion renvoie alors vers la console Support `/org`.
+ * Crée (ou réinitialise) le compte ORG de l'environnement de dev dans le
+ * Supabase partagé : utilisateur auth + ligne `accounts` (role='support',
+ * toutes cibles nulles). La connexion renvoie alors vers la console Support
+ * `/org`.
+ *
+ * Ce n'est PAS un compte de test jetable : c'est le compte org principal
+ * (`ssa@sugushops.com`). Le relancer réécrit son mot de passe — il est donc lu
+ * depuis l'environnement, jamais laissé à une valeur par défaut.
  *
  * Usage :
  *   node scripts/seed-support.mjs [email] [motDePasse]
- * Variables optionnelles (sinon valeurs par défaut) :
- *   SEED_SUPPORT_EMAIL, SEED_SUPPORT_PASSWORD
+ * Variables optionnelles :
+ *   SEED_SUPPORT_EMAIL (défaut : ssa@sugushops.com)
+ *   SEED_SUPPORT_PASSWORD, sinon `org_password` du .env.local
  * Requis dans .env.local :
- *   NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
+ *   NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, org_password
  *
  * Prérequis : migration 005 appliquée (elle autorise `role='support'` dans la
  * contrainte `accounts_single_target`).
- *
- * ⚠️ Écrit dans la base PARTAGÉE avec Biolink. Compte de test jetable :
- *    changez le mot de passe (SEED_SUPPORT_PASSWORD) en environnement réel.
  */
 import fs from "node:fs";
 import path from "node:path";
 import { createClient } from "@supabase/supabase-js";
 
-const DEFAULT_EMAIL = "support@sugu.test";
-const DEFAULT_PASSWORD = "SuguExpress!2026";
+const DEFAULT_EMAIL = "ssa@sugushops.com";
 
 /* Charge .env.local sans dépendance externe (dotenv) — n'écrase jamais une
    variable déjà présente dans process.env. */
@@ -60,7 +62,15 @@ if (!url || !serviceKey) {
 const email = String(process.argv[2] || process.env.SEED_SUPPORT_EMAIL || DEFAULT_EMAIL)
   .trim()
   .toLowerCase();
-const password = String(process.argv[3] || process.env.SEED_SUPPORT_PASSWORD || DEFAULT_PASSWORD);
+const password = String(
+  process.argv[3] || process.env.SEED_SUPPORT_PASSWORD || process.env.org_password || ""
+);
+if (!password) {
+  console.error(
+    "❌ Mot de passe manquant : renseignez `org_password` dans .env.local ou SEED_SUPPORT_PASSWORD."
+  );
+  process.exit(1);
+}
 
 const supabase = createClient(url, serviceKey, {
   auth: { autoRefreshToken: false, persistSession: false },
@@ -114,10 +124,11 @@ try {
   );
   if (error) throw error;
 
-  console.log("\n✅ Compte support de test prêt\n");
+  console.log("\n✅ Compte org prêt\n");
   console.log(`   Email        : ${email}`);
   console.log(`   Mot de passe : ${password}`);
-  console.log(`   Rôle         : support   (auth uid ${userId})\n`);
+  console.log(`   Rôle         : support   (auth uid ${userId})`);
+  console.log("   Compte org principal — ce script réécrit son mot de passe.\n");
   console.log("   → npm run dev  puis  http://localhost:3001/login  (renvoie vers /org)\n");
   console.log(
     "   Prérequis : migration 005 appliquée (rôle `support` autorisé + RLS incidents).\n"
