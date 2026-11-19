@@ -32,6 +32,9 @@
 
 | Flux COD : `payment_reference` + `payment_status` miroir Biolink → Express | `013_cod_payment_reference.sql §1` | Additif : colonne `app_sugu.orders.payment_reference`, synchronisation alignée sur Sugu 042 + référence et statut en ligne, backfill. Le lien disparaît dès qu'un paiement (lien ou espèces) est référencé. |
 | Pont chat coursier ↔ messagerie marchand | `014_courier_merchant_chat_bridge.sql §1–6` | Additif : table `biolink_chat_bridge`, résolution boutique/commande/livraison Biolink, triggers bidirectionnels (`sugu.express_messages` ↔ `app_biolink.messages`, `kind='courier'`) avec garde anti-boucle, rattrapage des fils/messages existants, `auto_reply_off=true`, `NOTIFY pgrst`. Le message du coursier arrive dans l'onglet Messages du marchand, et sa réponse remonte au coursier. |
+| Localisation société optionnelle + contraintes | `015_company_location_constraints.sql` | `lat/lng` optionnelles, paires et bornées ; préflight explicite pour les données héritées. Signal faible de dispatch, jamais une condition d'éligibilité. |
+| Isolation société / employés / zones | `016_company_tenant_isolation.sql` | Suppression des annuaires larges ; politiques « propre société » via `my_company_id()` et « support » pour `org`/`support`/`support_admin`. |
+| Localisation isolée + compte courant | `017_company_locations_and_account_self.sql` | Déplace `lat/lng` vers `company_locations` (aucune politique marchand), migre les données, supprime les colonnes de `delivery_companies`, ajoute `accounts_read_self` et la fonction atomique `update_company_profile`. |
 
 ## Workflows W-01 → W-10
 
@@ -39,7 +42,7 @@
 |---|---|
 | W-01 Société créée et approuvée par Sugu | `support/actions#createCompany` (société + compte gestionnaire + zone Ouaga/Saaba, identifiants remis une fois) ; `setCompanyStatus` ; `app/org/companies` ; `dispatch#rankCompanies` (filtre `approved`). |
 | W-02 Tarif/éligibilité | `rules#priceRequest` ; miroirs SQL 005 §1.4 ; admission `006 §6.3` (`intake_order` chiffre la mission dès la commande payée) ; `computeFee` déprécié (plus de devis par société). |
-| W-03 Dispatch 2 min | `dispatch#rankCompanies/#offerToNextCompany/#sweepPendingDispatch/#sweepExpiredOffersGlobal` ; `requested → offre` puis expiration paresseuse en lecture des surfaces de pilotage (`/company`, `/org`). |
+| W-03 Dispatch 2 min | `dispatch#rankCompanies/#offerToNextCompany/#sweepPendingDispatch/#sweepExpiredOffersGlobal` ; classement statistiques d'abord (palier 0,02), proximité positive ≤ 5 km, localisation absente neutre ; `requested → offre` puis expiration paresseuse en lecture des surfaces de pilotage (`/company`, `/org`). |
 | W-04 Attribution | `manager/actions#acceptRequest/#assignCourier/#reassignCourier/#returnRequestToSugu` ; `demands-list`. Désactivation refusée côté serveur et bouton désactivé tant qu'une livraison vivante (`assigned`, `otp_pending_support`, `incident`) est affectée (`getFleet.onMission`) ; la désactivation bannit le compte Auth, la réactivation le rétablit. |
 | W-05 OTP + libération | `employee/actions#submitDeliveryOtp` (+ contrats §10) ; `otp-sheet`. COD : `codLinkStage` / `buildCodPaymentUrl` + `getCodPaymentLink` remettent le lien de paiement des produits avec la mission (attribuée → livrée), `CodPaymentLinkButton` (copie uniquement ; paiement marchand conservé à l'étape livrée) ; la clôture reste l'OTP. |
 | W-06 Incident/retour/Support | `reportIssue` typé ; `support#resolveOtpIncident/#confirmMerchantReturnReceived` ; `app/org`. |
@@ -52,12 +55,12 @@
 
 | ID | Implémentation |
 |---|---|
-| FR-01 Isolation locataire | Gardes + bornage `company_id/employee_id` à chaque requête ; RLS. |
+| FR-01 Isolation locataire | Gardes + bornage `company_id/employee_id` à chaque requête ; RLS 016 (sociétés/employés/zones : propre société ou support uniquement) et 017 (localisation dans une table sans accès marchand, lecture de son propre compte). |
 | FR-02 Approbation | `setCompanyStatus` ; banner `CompanyStanding` sur `app/company` ; seed `approved`. |
 | FR-03 Zones/équipe | `company_service_zones` seedées (`ensureServiceZone`) ; flotte `roster-manager`. |
 | FR-04 Périmètre | `inServiceArea` (TS + SQL), bbox Ouaga/Saaba unique (`SERVICE_AREA_BBOX`). |
 | FR-05/06 Paliers | `deliveryFeeFor/feeTierLabelFor` (distances non arrondies) + `delivery_fee_for` SQL. |
-| FR-07 Matching 2 extrémités | `rankCompanies` exige la couverture des deux extrémités. |
+| FR-07 Matching 2 extrémités | `rankCompanies` exige la couverture des deux extrémités ; la localisation de base n'est jamais une condition d'éligibilité. |
 | FR-08 Offres 2 min | `offer_window_minutes` ; `expires_at` ; countdown `demands-list` ; `sweepExpiredOffersForCompany`. |
 | FR-09 Accepter/attribuer | `assignCourier` = acceptation + liaison (D-04) ; `reassignCourier` pré-retrait (BR-07). |
 | FR-10 4 onglets PWA | Missions/Clients/Messages/Profil + `tab-bar`. |
@@ -104,7 +107,7 @@
 ## Décisions D-01 → D-11
 
 D-01 GPS à vol d'oiseau (`haversineKm`) · D-02 paliers 1000/1500/2000 (`FEE_TIERS`) ·
-D-03 offres séquentielles 40/30/20/10 (`RANKING_WEIGHTS`) · D-04 affectation
+D-03 offres séquentielles statistiques d'abord — capacité 4/7, vitesse 2/7, fiabilité 1/7, palier 0,02 ; proximité positive ≤ 5 km, absente/lointaine neutre (`dispatch-ranking`) · D-04 affectation
 contraignante · D-05 OTP client soumis par le coursier · D-06 espèces société,
 registre Sugu Express · D-07 incident/Support + retour marchand post-retrait ·
 D-08 facture 100 FCFA manuelle (automation différée) · D-09 checkpoints honnêtes

@@ -12,7 +12,8 @@
     "seed:employee": "node scripts/seed-employee.mjs",
     "seed:order": "node scripts/seed-order.mjs",
     "seed:support": "node scripts/seed-support.mjs",
-    "verify:cod": "node --experimental-strip-types scripts/verify-cod-courier-link.mjs"
+    "verify:cod": "node --experimental-strip-types scripts/verify-cod-courier-link.mjs",
+    "verify:ranking": "node --experimental-strip-types scripts/verify-ranking.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.4",

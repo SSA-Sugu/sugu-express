@@ -228,7 +228,7 @@ export async function getCompaniesForSupport(): Promise<SupportCompany[]> {
   const { data, error } = await admin
     .from("delivery_companies")
     .select(
-      "id, name, contact, manager_name, manager_phone, manager_email, status, approved_at, suspended_at, archived_at, created_at, zones:company_service_zones(id), employees:delivery_employees(id)"
+      "id, name, contact, manager_name, manager_phone, manager_email, status, approved_at, suspended_at, archived_at, created_at, location:company_locations(lat, lng), zones:company_service_zones(id), employees:delivery_employees(id)"
     )
     .order("created_at", { ascending: true });
   if (error) throw supportDbError(error, "Sociétés (Support)");
@@ -269,6 +269,7 @@ export async function getCompaniesForSupport(): Promise<SupportCompany[]> {
     manager_name: string | null;
     manager_phone: string | null;
     manager_email: string | null;
+    location?: { lat: number; lng: number } | { lat: number; lng: number }[] | null;
     status: SupportCompany["status"];
     approved_at: string | null;
     suspended_at: string | null;
@@ -276,24 +277,29 @@ export async function getCompaniesForSupport(): Promise<SupportCompany[]> {
     created_at: string;
     zones?: { id: string }[];
     employees?: { id: string }[];
-  }>).map((c) => ({
-    id: c.id,
-    name: c.name,
-    contact: c.contact,
-    managerName: c.manager_name,
-    managerPhone: c.manager_phone ?? c.contact,
-    managerEmail: c.manager_email,
-    status: c.status,
-    approvedAt: c.approved_at,
-    suspendedAt: c.suspended_at,
-    archivedAt: c.archived_at,
-    createdAt: c.created_at,
-    zoneCount: c.zones?.length ?? 0,
-    courierCount: c.employees?.length ?? 0,
-    deliveriesCount: totals.get(c.id)?.all ?? 0,
-    deliveredCount: totals.get(c.id)?.delivered ?? 0,
-    offersCount: offerTotals.get(c.id) ?? 0,
-  }));
+  }>).map((c) => {
+    const location = Array.isArray(c.location) ? c.location[0] : c.location;
+    return {
+      id: c.id,
+      name: c.name,
+      contact: c.contact,
+      managerName: c.manager_name,
+      managerPhone: c.manager_phone ?? c.contact,
+      managerEmail: c.manager_email,
+      lat: location?.lat ?? null,
+      lng: location?.lng ?? null,
+      status: c.status,
+      approvedAt: c.approved_at,
+      suspendedAt: c.suspended_at,
+      archivedAt: c.archived_at,
+      createdAt: c.created_at,
+      zoneCount: c.zones?.length ?? 0,
+      courierCount: c.employees?.length ?? 0,
+      deliveriesCount: totals.get(c.id)?.all ?? 0,
+      deliveredCount: totals.get(c.id)?.delivered ?? 0,
+      offersCount: offerTotals.get(c.id) ?? 0,
+    };
+  });
 }
 
 /** Équipe Support : dev(s) principal(aux) puis admins. Dev principal uniquement (page). */

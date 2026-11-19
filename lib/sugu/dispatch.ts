@@ -5,10 +5,12 @@
  * Principe :
  *   1. Éligibilité (BR-04, FR-07) : sociétés `approved` dont les zones couvrent
  *      À LA FOIS le point de retrait marchand et la destination client.
- *   2. Classement (D-03) : 40 % capacité coursiers disponibles, 30 % proximité
- *      du retrait, 20 % vitesse d'acceptation historique, 10 % fiabilité.
- *      La proximité est un signal INTERNE de dispatch ; elle n'implique jamais
- *      un GPS live côté client (clarification W-03).
+ *   2. Classement (D-03 révisé) : les statistiques d'abord — capacité 4/7,
+ *      vitesse d'acceptation 2/7, fiabilité 1/7 — groupées en paliers de 0,02.
+ *      À l'intérieur d'un palier seulement, une localisation proche peut
+ *      départager. Une localisation absente ou lointaine vaut 0 : elle ne
+ *      retire jamais de points et n'est jamais reléguée. Signal INTERNE de
+ *      dispatch ; jamais un GPS live côté client (clarification W-03).
  *   3. Offre séquentielle (BR-05) : une seule offre active à la fois, fenêtre de
  *      `offer_window_minutes` (2 min). À l'expiration ou au refus, offre au rang
  *      suivant. Tous épuisés → statut `no_capacity` (« Aucune capacité disponible »).
@@ -24,36 +26,22 @@ import { createServiceClient } from "@/lib/supabase/service-client";
 import { friendlyDbError, getPlatformSettings } from "@/lib/sugu/queries";
 import { haversineKm } from "@/lib/sugu/geo";
 import { pointInBBox } from "@/lib/sugu/rules";
+import { rankCandidates, type RankedCompany } from "@/lib/sugu/dispatch-ranking";
 
-/** Pondérations confirmées du classement (D-03). Somme = 1. */
-export const RANKING_WEIGHTS = {
-  capacity: 0.4,
-  proximity: 0.3,
-  acceptanceSpeed: 0.2,
-  reliability: 0.1,
-} as const;
-
-/** Candidat classé avec ses métriques brutes et son score normalisé. */
-export interface RankedCompany {
-  companyId: string;
-  name: string;
-  score: number;
-  metrics: {
-    availableCouriers: number;
-    pickupDistanceKm: number | null;
-    avgAcceptSeconds: number | null;
-    reliability: number | null;
-  };
-}
+type CompanyLocation = { lat: number; lng: number };
 
 interface CompanyRow {
   id: string;
   name: string;
-  lat: number | null;
-  lng: number | null;
+  /** Relation 1–1 : PostgREST renvoie un objet, parfois un tableau selon le cache. */
+  location: CompanyLocation | CompanyLocation[] | null;
   status: string;
   zones: { min_lat: number; min_lng: number; max_lat: number; max_lng: number }[];
   employees: { id: string; available: boolean; active: boolean }[];
+}
+
+function locationOf(location: CompanyRow["location"]): CompanyLocation | null {
+  return Array.isArray(location) ? (location[0] ?? null) : location;
 }
 
 interface DispatchContext {
@@ -98,20 +86,6 @@ function coversBothEndpoints(company: CompanyRow, ctx: DispatchContext): boolean
   const covers = (lat: number, lng: number) =>
     company.zones.some((z) => pointInBBox(lat, lng, z.min_lat, z.min_lng, z.max_lat, z.max_lng));
   return covers(ctx.merchantLat, ctx.merchantLng) && covers(ctx.clientLat, ctx.clientLng);
-}
-
-/** Normalisation min-max ; retourne 0.5 si tous les candidats sont identiques. */
-function normalize(values: (number | null)[], invert = false): number[] {
-  const nums = values.filter((v): v is number => v != null);
-  if (nums.length === 0) return values.map(() => 0.5);
-  const min = Math.min(...nums);
-  const max = Math.max(...nums);
-  if (max === min) return values.map((v) => (v == null ? 0.5 : 0.5));
-  return values.map((v) => {
-    if (v == null) return 0.5;
-    const norm = (v - min) / (max - min);
-    return invert ? 1 - norm : norm;
-  });
 }
 
 /**
@@ -167,7 +141,8 @@ async function loadReliability(companyIds: string[]): Promise<Map<string, number
 
 /**
  * Classe les sociétés éligibles pour une livraison (W-03, D-03).
- * Retourne la liste triée du meilleur score au plus faible.
+ * Retourne la liste triée du meilleur candidat au moins bon : paliers de
+ * statistiques, puis proximité positive à l'intérieur d'un palier.
  */
 export async function rankCompanies(deliveryId: string): Promise<RankedCompany[]> {
   const ctx = await loadDispatchContext(deliveryId);
@@ -176,7 +151,7 @@ export async function rankCompanies(deliveryId: string): Promise<RankedCompany[]
   const admin = createServiceClient();
   const { data: companies, error } = await admin
     .from("delivery_companies")
-    .select("id, name, lat, lng, status, zones:company_service_zones(min_lat, min_lng, max_lat, max_lng), employees:delivery_employees(id, available, active)")
+    .select("id, name, status, location:company_locations(lat, lng), zones:company_service_zones(min_lat, min_lng, max_lat, max_lng), employees:delivery_employees(id, available, active)")
     .eq("status", "approved");
   if (error) throw friendlyDbError(error, "Classement des sociétés");
 
@@ -201,38 +176,28 @@ export async function rankCompanies(deliveryId: string): Promise<RankedCompany[]
   const available = candidates.map(
     (c) => c.employees.filter((e) => e.active && e.available).length
   );
-  const proximity = candidates.map((c) =>
-    haversineKm(c.lat, c.lng, ctx.merchantLat, ctx.merchantLng)
-  );
+  const proximity = candidates.map((c) => {
+    const location = locationOf(c.location);
+    return haversineKm(
+      location?.lat ?? null,
+      location?.lng ?? null,
+      ctx.merchantLat,
+      ctx.merchantLng
+    );
+  });
   const acceptSecs = candidates.map((c) => acceptSpeed.get(c.id) ?? null);
   const reliabilityVals = candidates.map((c) => reliability.get(c.id) ?? null);
 
-  // Capacité : plus de coursiers disponibles = meilleur (normal direct).
-  const nCapacity = normalize(available, false);
-  // Proximité : plus proche du retrait = meilleur (distance inversée).
-  const nProximity = normalize(proximity, true);
-  // Vitesse d'acceptation : plus rapide = meilleur (secondes inversées).
-  const nSpeed = normalize(acceptSecs, true);
-  // Fiabilité : taux de réussite direct.
-  const nReliability = normalize(reliabilityVals, false);
-
-  const ranked: RankedCompany[] = candidates.map((c, i) => ({
-    companyId: c.id,
-    name: c.name,
-    score:
-      RANKING_WEIGHTS.capacity * nCapacity[i] +
-      RANKING_WEIGHTS.proximity * nProximity[i] +
-      RANKING_WEIGHTS.acceptanceSpeed * nSpeed[i] +
-      RANKING_WEIGHTS.reliability * nReliability[i],
-    metrics: {
+  return rankCandidates(
+    candidates.map((c, i) => ({
+      companyId: c.id,
+      name: c.name,
       availableCouriers: available[i],
-      pickupDistanceKm: proximity[i],
       avgAcceptSeconds: acceptSecs[i],
       reliability: reliabilityVals[i],
-    },
-  }));
-
-  return ranked.sort((a, b) => b.score - a.score);
+      pickupDistanceKm: proximity[i],
+    }))
+  );
 }
 
 /**

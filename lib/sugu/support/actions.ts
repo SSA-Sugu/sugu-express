@@ -264,7 +264,13 @@ export async function setCompanyStatus(companyId: string, status: CompanyStatus)
    ───────────────────────────────────────────────────────────── */
 export async function updateCompany(
   companyId: string,
-  input: { companyName: string; managerName: string; managerPhone: string }
+  input: {
+    companyName: string;
+    managerName: string;
+    managerPhone: string;
+    /** `undefined` = inchangée ; `null` = effacée ; objet = définie. */
+    location?: { lat: number; lng: number } | null;
+  }
 ): Promise<ActionResult> {
   const gate = await authorize("manage_companies", true);
   if (!gate.ok) return gate;
@@ -278,21 +284,88 @@ export async function updateCompany(
   if (!managerName) return { ok: false, error: "Nom du gestionnaire requis." };
   if (!phone) return { ok: false, error: "Numéro WhatsApp invalide (ex. 70 12 34 56)." };
 
+  let nextLat: number | null = null;
+  let nextLng: number | null = null;
+  if (input.location !== undefined) {
+    if (input.location === null) {
+      nextLat = null;
+      nextLng = null;
+    } else {
+      const lat = input.location.lat;
+      const lng = input.location.lng;
+      // Number.isFinite ne coerce pas : null, "" et les chaînes sont refusés.
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+        return { ok: false, error: "Coordonnées invalides." };
+      }
+      if (lat < -90 || lat > 90) {
+        return { ok: false, error: "Latitude hors limites (-90 à 90)." };
+      }
+      if (lng < -180 || lng > 180) {
+        return { ok: false, error: "Longitude hors limites (-180 à 180)." };
+      }
+      nextLat = Math.round(lat * 1_000_000) / 1_000_000;
+      nextLng = Math.round(lng * 1_000_000) / 1_000_000;
+    }
+  }
+
   try {
     const admin = createServiceClient();
-    const { data, error } = await admin
+    const { data: company, error: readError } = await admin
       .from("delivery_companies")
-      .update({ name: companyName, manager_name: managerName, manager_phone: phone, contact: phone })
+      .select("id, archived_at, location:company_locations(lat, lng)")
       .eq("id", companyId)
-      .select("id");
+      .maybeSingle();
+    if (readError) {
+      if (/company_locations|schema cache|does not exist/i.test(readError.message)) {
+        return { ok: false, error: "Migration 017 requise : table de localisation absente." };
+      }
+      return { ok: false, error: "Mise à jour impossible." };
+    }
+    if (!company) return { ok: false, error: "Société introuvable." };
+    if (company.archived_at) {
+      return { ok: false, error: "Société archivée : restaurez-la d'abord." };
+    }
+
+    // La fonction SQL met à jour la société et la localisation dans la même
+    // transaction : pas d'état partiel si l'une des deux écritures échoue.
+    const { error } = await admin.rpc("update_company_profile", {
+      p_company_id: companyId,
+      p_name: companyName,
+      p_manager_name: managerName,
+      p_manager_phone: phone,
+      p_contact: phone,
+      p_location_provided: input.location !== undefined,
+      p_lat: nextLat,
+      p_lng: nextLng,
+    });
     if (error) return { ok: false, error: "Mise à jour impossible." };
-    if (!data || data.length === 0) return { ok: false, error: "Société introuvable." };
+
+    const storedLocation = Array.isArray(company.location)
+      ? company.location[0]
+      : company.location;
+    const before = {
+      lat: storedLocation?.lat ?? null,
+      lng: storedLocation?.lng ?? null,
+    };
+    const after =
+      input.location === undefined
+        ? before
+        : { lat: nextLat, lng: nextLng };
+    const locationChanged = before.lat !== after.lat || before.lng !== after.lng;
+    let locationLabel = "";
+    if (locationChanged) {
+      locationLabel =
+        after.lat == null || after.lng == null
+          ? " — localisation effacée"
+          : ` — localisation ${after.lat.toFixed(6)}, ${after.lng.toFixed(6)}`;
+    }
 
     await logAudit(admin, actorOf(auth), {
       action: "company.update",
       targetType: "company",
       targetId: companyId,
-      summary: `Coordonnées de « ${companyName} » modifiées`,
+      summary: `Société « ${companyName} » modifiée${locationLabel}`,
+      details: { locationBefore: before, locationAfter: after },
     });
     revalidateSupport();
     return { ok: true };

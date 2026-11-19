@@ -21,6 +21,7 @@ import {
   Inbox,
   KeyRound,
   Loader2,
+  MapPin,
   MapPinned,
   Pencil,
   Plus,
@@ -32,6 +33,7 @@ import {
   X,
 } from "lucide-react";
 import { Badge, Button, Card, EmptyState, Field, Input } from "@/components/ui";
+import CompanyEditDialog from "@/components/support/company-edit-dialog";
 import CredentialsCard from "@/components/support/credentials-card";
 import WhatsAppLink from "@/components/support/whatsapp-link";
 import {
@@ -41,8 +43,8 @@ import {
   resetCompanyPassword,
   restoreCompany,
   setCompanyStatus,
-  updateCompany,
 } from "@/lib/sugu/support/actions";
+import { supportActionError as errorText } from "@/lib/sugu/support/error-text";
 import { contactSupportMessage, formatPhoneDisplay } from "@/lib/sugu/support/whatsapp";
 import { formatDate } from "@/lib/sugu/format";
 import { cn } from "@/lib/utils";
@@ -78,8 +80,8 @@ function FeedbackBanner({ feedback }: { feedback: Feedback }) {
   );
 }
 
-function errorText(error: string): string {
-  return error === "forbidden" ? "Action réservée au dev principal, ou session expirée." : error;
+function formatCoordinates(lat: number, lng: number): string {
+  return `${lat.toFixed(6)}, ${lng.toFixed(6)}`;
 }
 
 export default function CompaniesManager({ companies }: { companies: SupportCompany[] }) {
@@ -346,9 +348,6 @@ function CompanyRow({
 }) {
   const router = useRouter();
   const [mode, setMode] = useState<"idle" | "edit" | "delete" | "purge">("idle");
-  const [name, setName] = useState(company.name);
-  const [manager, setManager] = useState(company.managerName ?? "");
-  const [phone, setPhone] = useState(company.managerPhone ?? "");
   const [confirm, setConfirm] = useState("");
   const [localError, setLocalError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -462,6 +461,15 @@ function CompanyRow({
               <Inbox className="size-3.5" />
               {company.offersCount} offre{company.offersCount > 1 ? "s" : ""}
             </span>
+            {company.lat != null && company.lng != null ? (
+              <span
+                className="flex items-center gap-1.5 tabular-nums"
+                title="Localisation de base (optionnelle)"
+              >
+                <MapPin className="size-3.5" />
+                {formatCoordinates(company.lat, company.lng)}
+              </span>
+            ) : null}
             <span>Créée le {formatDate(company.createdAt)}</span>
           </p>
           <p className="mt-1 text-caption text-ink-soft">
@@ -482,37 +490,15 @@ function CompanyRow({
       ) : null}
 
       {mode === "edit" ? (
-        <form
-          className="grid gap-3 rounded-2xl border border-border bg-mist/50 p-4"
-          onSubmit={(event) => {
-            event.preventDefault();
-            run(
-              () => updateCompany(company.id, { companyName: name, managerName: manager, managerPhone: phone }),
-              "Coordonnées mises à jour.",
-              () => setMode("idle")
-            );
+        <CompanyEditDialog
+          company={company}
+          onClose={() => setMode("idle")}
+          onSaved={() => {
+            onFeedback({ text: "Société mise à jour.", type: "success" });
+            setMode("idle");
+            router.refresh();
           }}
-        >
-          <div className="grid gap-3 sm:grid-cols-3">
-            <Field label="Société" htmlFor={`edit-name-${company.id}`}>
-              <Input id={`edit-name-${company.id}`} size="sm" required value={name} onChange={(e) => setName(e.target.value)} />
-            </Field>
-            <Field label="Gestionnaire" htmlFor={`edit-manager-${company.id}`}>
-              <Input id={`edit-manager-${company.id}`} size="sm" required value={manager} onChange={(e) => setManager(e.target.value)} />
-            </Field>
-            <Field label="WhatsApp" htmlFor={`edit-phone-${company.id}`}>
-              <Input id={`edit-phone-${company.id}`} size="sm" required type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
-            </Field>
-          </div>
-          <div className="flex gap-2">
-            <Button type="submit" size="sm" variant="forest" disabled={pending}>
-              Enregistrer
-            </Button>
-            <Button type="button" size="sm" variant="ghost" disabled={pending} onClick={() => setMode("idle")}>
-              Annuler
-            </Button>
-          </div>
-        </form>
+        />
       ) : null}
 
       {mode === "delete" ? (
@@ -638,7 +624,16 @@ function CompanyRow({
                   Suspendre
                 </Button>
               ) : null}
-              <Button size="sm" variant="outline" disabled={pending} onClick={() => setMode("edit")} className="gap-1.5">
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={pending}
+                onClick={() => {
+                  setLocalError(null);
+                  setMode("edit");
+                }}
+                className="gap-1.5"
+              >
                 <Pencil className="size-4" />
                 Modifier
               </Button>

@@ -60,8 +60,6 @@ export interface DeliveryCompany {
   owner_id: string | null;
   name: string;
   contact: string | null;
-  lat: number | null;
-  lng: number | null;
   /** @deprecated Le prix client est désormais un palier fixe (BR-02, FR-06). */
   per_km_rate: number;
   /** @deprecated Le prix client est désormais un palier fixe (BR-02, FR-06). */

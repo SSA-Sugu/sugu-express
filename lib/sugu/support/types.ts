@@ -80,6 +80,9 @@ export interface SupportCompany {
   managerName: string | null;
   managerPhone: string | null;
   managerEmail: string | null;
+  /** Localisation de base optionnelle (signal faible de dispatch). */
+  lat: number | null;
+  lng: number | null;
   status: CompanyStatus;
   approvedAt: string | null;
   suspendedAt: string | null;

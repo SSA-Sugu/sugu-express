@@ -114,8 +114,6 @@ export type Database = {
           owner_id: string | null;
           name: string;
           contact: string | null;
-          lat: number | null;
-          lng: number | null;
           per_km_rate: number;
           min_fee: number;
           monthly_invoice_total: number;
@@ -134,8 +132,6 @@ export type Database = {
           owner_id?: string | null;
           name: string;
           contact?: string | null;
-          lat?: number | null;
-          lng?: number | null;
           per_km_rate?: number;
           min_fee?: number;
           monthly_invoice_total?: number;
@@ -150,6 +146,21 @@ export type Database = {
           archived_at?: string | null;
         };
         Update: Partial<Database["app_sugu"]["Tables"]["delivery_companies"]["Insert"]>;
+      };
+      company_locations: {
+        Row: {
+          company_id: string;
+          lat: number;
+          lng: number;
+          updated_at: string;
+        };
+        Insert: {
+          company_id: string;
+          lat: number;
+          lng: number;
+          updated_at?: string;
+        };
+        Update: Partial<Database["app_sugu"]["Tables"]["company_locations"]["Insert"]>;
       };
       delivery_employees: {
         Row: {
@@ -583,6 +594,19 @@ export type Database = {
       delivery_fee_for: {
         Args: { distance_km: number };
         Returns: number | null;
+      };
+      update_company_profile: {
+        Args: {
+          p_company_id: string;
+          p_name: string;
+          p_manager_name: string;
+          p_manager_phone: string;
+          p_contact: string;
+          p_location_provided: boolean;
+          p_lat: number | null;
+          p_lng: number | null;
+        };
+        Returns: undefined;
       };
     };
     Enums: {
